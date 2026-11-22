@@ -27,6 +27,7 @@
     <string id="time">Tempo</string>
     <string id="start">Largada</string>
     <string id="lapStarts">Começa</string>
+    <string id="split">Parcial</string>
     <string id="pressStart">START para largar</string>
     <string id="gpsReady">GPS pronto</string>
     <string id="gpsWait">Procurando GPS</string>
@@ -67,6 +68,8 @@
     <string id="settingLapOff">Botão LAP desligado</string>
     <string id="settingVibration">Vibração</string>
     <string id="settingSound">Som</string>
+    <string id="settingRestPause">Pausar GPS no descanso</string>
+    <string id="settingSplitAlert">Aviso a cada km/mi</string>
     <string id="settingTheme">Fundo</string>
     <string id="themeDark">Escuro</string>
     <string id="themeLight">Claro</string>

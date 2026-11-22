@@ -50,6 +50,12 @@ class AjustesMenuDelegate extends Ui.Menu2InputDelegate {
             :vibracion, estado.vibracion, null));
         menu.addItem(new Ui.ToggleMenuItem(Rez.Strings.settingSound, null,
             :sonido, estado.sonido, null));
+        // La pausa en el descanso y el aviso de parciales, dos interruptores
+        // mas de la grabacion.
+        menu.addItem(new Ui.ToggleMenuItem(Rez.Strings.settingRestPause, null,
+            :pausaDescanso, estado.pausaDescanso, null));
+        menu.addItem(new Ui.ToggleMenuItem(Rez.Strings.settingSplitAlert, null,
+            :avisoKm, estado.avisoKm, null));
         // El fondo de la esfera: oscuro o claro. Es una lista y no un
         // interruptor para que algun dia quepan mas temas sin cambiar el
         // ajuste; en el reloj, tocarlo pasa al siguiente.
@@ -123,7 +129,8 @@ class AjustesMenuDelegate extends Ui.Menu2InputDelegate {
         } else if (id == :reserva) {
             _abrirRueda(:reserva);
         } else if (id == :autoLap || id == :autoLapKm || id == :lapOff
-                   || id == :vibracion || id == :sonido) {
+                   || id == :vibracion || id == :sonido
+                   || id == :pausaDescanso || id == :avisoKm) {
             // El ToggleMenuItem ya cambio su check al tocarlo; se guarda en la
             // misma propiedad que lee el telefono. No cierra el menu: el
             // corredor ve el nuevo estado y sigue.
@@ -131,7 +138,9 @@ class AjustesMenuDelegate extends Ui.Menu2InputDelegate {
             var clave = id == :autoLap ? "autoLap"
                       : id == :autoLapKm ? "autoLapKm"
                       : id == :lapOff ? "lapOff"
-                      : id == :vibracion ? "vibration" : "sound";
+                      : id == :vibracion ? "vibration"
+                      : id == :pausaDescanso ? "restPause"
+                      : id == :avisoKm ? "splitAlert" : "sound";
             App.Properties.setValue(clave, ti.isEnabled());
             _estado.leerAjustes();
         } else if (id == :tema) {

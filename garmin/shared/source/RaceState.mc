@@ -86,6 +86,17 @@ class RaceState {
     // los dos; el sonido ademas obedece a los Sonidos del sistema.
     var vibracion = true;
     var sonido = true;
+    // Pausar la grabacion en el descanso: desde la marca de la vuelta hasta
+    // la campana siguiente la sesion queda parada, como el STOP de una
+    // actividad nativa. Lo pidio un corredor de la tienda: en la carpa el
+    // GPS sigue sumando metros y la traza del campamento sale hecha un
+    // garabato. Solo la app graba; el campo de datos no lo mira.
+    var pausaDescanso = true;
+    // El aviso de parciales: cada kilometro -o milla, segun el reloj- de la
+    // vuelta en curso, con el tiempo de ese tramo. Apagado de fabrica: en
+    // una backyard lo que cuenta es la vuelta, y esto es para quien quiere
+    // ademas el ritmo de siempre, kilometro a kilometro.
+    var avisoKm = false;
     // El margen de seguridad, en segundos: lo que el corredor quiere
     // reservar. Se resta al margen antes de ensenarlo y de colorearlo, asi
     // que "+0:00" significa "llegas con la reserva justa". Cero de fabrica.
@@ -177,6 +188,8 @@ class RaceState {
         lapApagado = _ajuste("lapOff", false);
         vibracion = _ajuste("vibration", true);
         sonido = _ajuste("sound", true);
+        pausaDescanso = _ajuste("restPause", true);
+        avisoKm = _ajuste("splitAlert", false);
         var reserva = _ajuste("marginReserve", 0);
         reservaMargen = (reserva == null || reserva.toNumber() < 0)
                       ? 0 : reserva.toNumber() * 60;
@@ -601,6 +614,56 @@ class RaceState {
         if (r == null) { return null; }
         var t = duracionVuelta - r;
         return t > 0 ? t : null;
+    }
+
+    // --- los parciales: cada kilometro (o milla) de la vuelta en curso ---
+    //
+    // Se cuenta desde la salida de la vuelta -la campana-, con la distancia
+    // que el reloj lleva medida en ella, y se reinicia con cada vuelta: en
+    // una backyard cada yard empieza de cero. La unidad es la del reloj,
+    // como todo lo que se dibuja (Fmt): un corredor en imperial quiere la
+    // milla, no el kilometro.
+    //
+    // Cuando salta un parcial nuevo se recuerda cual fue y cuando (reloj de
+    // sistema, en ms), y asi la vista lo ensena unos segundos y la app
+    // vibra una sola vez. El tiempo del parcial es el de ese tramo, desde el
+    // parcial anterior o desde la campana; si por lo que sea se cruzan dos
+    // de golpe -una reanudacion, un salto del GPS- solo se anuncia el
+    // ultimo y sin tiempo, que no seria el de un tramo.
+    static const KM_POR_MILLA_ENTERA = 1.609344;
+    var parcialNumero = 0;
+    var parcialSegundos = null;
+    var parcialEn = 0;
+    var _parcialesVistos = 0;
+    var _vueltaDeParciales = 0;
+    var _segUltimoParcial = 0;
+
+    // Mira si se acaba de completar un kilometro (o milla) mas de la vuelta.
+    // Devuelve true solo en el tic en que salta, para que quien llama vibre
+    // una vez; lo que hay que ensenar queda en parcialNumero y
+    // parcialSegundos. Con la vuelta marcada no hay parciales: se descansa.
+    function revisarParcial() {
+        if (!avisoKm) { return false; }
+        var v = vuelta();
+        if (v == null || v < 1) { return false; }
+        if (v != _vueltaDeParciales) {
+            _vueltaDeParciales = v;
+            _parcialesVistos = 0;
+            _segUltimoParcial = 0;
+        }
+        if (marcada()) { return false; }
+        var km = kmEnLaVuelta();
+        var t = segundosEnLaVuelta();
+        if (km == null || t == null) { return false; }
+        var unidad = Fmt.esMetrico() ? 1.0 : KM_POR_MILLA_ENTERA;
+        var n = (km / unidad).toNumber();
+        if (n <= _parcialesVistos) { return false; }
+        parcialSegundos = (n - _parcialesVistos == 1) ? t - _segUltimoParcial : null;
+        parcialNumero = n;
+        parcialEn = Sys.getTimer();
+        _parcialesVistos = n;
+        _segUltimoParcial = t;
+        return true;
     }
 
     // El ritmo de ahora mismo, el que el reloj mide sobre los ultimos

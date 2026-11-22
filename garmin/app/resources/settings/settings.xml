@@ -46,6 +46,15 @@
     <setting propertyKey="@Properties.sound" title="@Strings.settingSound">
         <settingConfig type="boolean"/>
     </setting>
+    <!-- Parar la grabacion mientras se descansa (de la marca a la campana),
+         para que la traza y la distancia no recojan la carpa. -->
+    <setting propertyKey="@Properties.restPause" title="@Strings.settingRestPause">
+        <settingConfig type="boolean"/>
+    </setting>
+    <!-- Aviso emergente en cada kilometro (o milla) de la vuelta. -->
+    <setting propertyKey="@Properties.splitAlert" title="@Strings.settingSplitAlert">
+        <settingConfig type="boolean"/>
+    </setting>
     <!-- El fondo de la esfera. En las MIP (Forerunner 255, fenix 7...) el
          tema de fabrica del reloj es claro y el negro se ve apagado. -->
     <setting propertyKey="@Properties.theme" title="@Strings.settingTheme">
