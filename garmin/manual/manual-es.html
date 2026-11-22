@@ -626,6 +626,8 @@ a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); ou
         <tr role="row"><td role="cell" class="k">Apagar bot&#243;n LAP</td><td role="cell" data-l="Qu&#233; hace">Para quien va totalmente autom&#225;tico y no quiere marcar por un roce. Las marcas autom&#225;ticas siguen funcionando.</td><td role="cell" class="v" data-l="De f&#225;brica">No</td></tr>
         <tr role="row"><td role="cell" class="k">Vibraci&#243;n</td><td role="cell" data-l="Qu&#233; hace">Apaga todas las vibraciones: campanas, marcas y corral.</td><td role="cell" class="v" data-l="De f&#225;brica">S&#237;</td></tr>
         <tr role="row"><td role="cell" class="k">Sonido</td><td role="cell" data-l="Qu&#233; hace">Apaga todos los tonos. Obedece adem&#225;s a los Sonidos del sistema.</td><td role="cell" class="v" data-l="De f&#225;brica">S&#237;</td></tr>
+        <tr role="row"><td role="cell" class="k">Pausar GPS al descansar</td><td role="cell" data-l="Qu&#233; hace">Desde que marcas el yard hasta la campana siguiente la grabaci&#243;n queda parada, como si pulsaras STOP en una actividad normal: el GPS no suma el paseo por la carpa ni lo dibuja en la traza. Se reanuda sola con la campana.</td><td role="cell" class="v" data-l="De f&#225;brica">S&#237;</td></tr>
+        <tr role="row"><td role="cell" class="k">Aviso cada km/mi</td><td role="cell" data-l="Qu&#233; hace">En cada kil&#243;metro (o milla, seg&#250;n la unidad del reloj) del yard, vibraci&#243;n corta y cinco segundos en pantalla con el tiempo de ese tramo. Se quita cambiando de pantalla.</td><td role="cell" class="v" data-l="De f&#225;brica">No</td></tr>
         <tr role="row"><td role="cell" class="k">Fondo</td><td role="cell" data-l="Qu&#233; hace">Oscuro o claro. En los relojes de pantalla MIP (Forerunner 255 y 955, f&#275;nix 7, Instinct) el claro se lee mejor a plena luz, y en ellos todo el texto va en tinta pura, sin grises; en los AMOLED el oscuro gasta menos bater&#237;a.</td><td role="cell" class="v" data-l="De f&#225;brica">Oscuro</td></tr>
         <tr role="row"><td role="cell" class="k">Tama&#241;o de texto</td><td role="cell" data-l="Qu&#233; hace">Normal o grande. Con grande, r&#243;tulos y cifras suben una talla donde caben; en las esferas peque&#241;as lo que no cabe se queda en la talla normal.</td><td role="cell" class="v" data-l="De f&#225;brica">Normal</td></tr>
         <tr role="row"><td role="cell" class="k">Pantallas de carrera</td><td role="cell" data-l="Qu&#233; hace">Cu&#225;les se ven y en qu&#233; orden. Ver abajo.</td><td role="cell" class="v" data-l="De f&#225;brica">Las seis</td></tr>
@@ -879,6 +881,10 @@ a:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); ou
   </div>
 
   <p>La cuarta es el <strong>aviso de inicio</strong>: cinco segundos en cada campana, con el n&#250;mero del yard que arranca y el recordatorio de cu&#225;nto mide y cu&#225;nto dura. Se salta cambiando de pantalla.</p>
+
+  <p>Mientras descansas, con &#171;Pausar GPS al descansar&#187; puesto (viene de f&#225;brica), la grabaci&#243;n est&#225; <strong>parada</strong>: el cron&#243;metro de la actividad no corre, el GPS no suma metros y la traza no recoge tus vueltas por el campamento. La cuenta de la carrera sigue igual, porque la lleva el reloj de pared, y la campana reanuda la grabaci&#243;n sola. En Garmin Connect cada vuelta de la tabla es lo corrido de un yard, sin el descanso. Si prefieres grabarlo todo, apaga el ajuste.</p>
+
+  <p>Y si pones &#171;Aviso cada km/mi&#187;, en cada kil&#243;metro (o milla) del yard el reloj vibra corto y ense&#241;a cinco segundos el <strong>parcial</strong>: el tiempo de ese kil&#243;metro, cu&#225;l es y cu&#225;nto llevas del yard. Es la pantalla de siempre de una carrera, para quien la echa de menos; el yard sigue mandando.</p>
 </section>
 
 <section id="corral">

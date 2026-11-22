@@ -67,8 +67,18 @@ class MainDelegate extends Ui.BehaviorDelegate {
         return false;
     }
 
+    // BACK como comportamiento -no como tecla- llega por dos caminos: el
+    // roce lateral en la pantalla tactil, y en algunos relojes el propio
+    // boton, que el firmware entrega aqui sin pasar por onKey. Devolver
+    // false, como antes, dejaba que el sistema hiciera el BACK de siempre:
+    // sacar la unica vista y cerrar la app con la actividad grabando. Un
+    // usuario de la tienda lo sufrio asi («le bouton back arrete
+    // l'activite»). Con sesion grabando se traga SIN marcar vuelta -un roce
+    // no es un LAP-; el boton de verdad ya marco en onKey si tocaba. Sin
+    // sesion, el BACK de siempre, por lo mismo que en _lap.
     function onBack() {
-        return false;
+        var app = App.getApp();
+        return app != null && app.grabando();
     }
 
     function onTap(evento) {

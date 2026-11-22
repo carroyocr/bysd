@@ -41,6 +41,10 @@ class MainView extends Ui.View {
     var _corralHasta = 0;
     var _umbralMostrado = -1;
     var _vueltaDelCorral = 0;
+    // El parcial que ya se retiro -o que un boton quito antes-, por su
+    // marca de tiempo: el estado recuerda el ultimo que salto y la vista
+    // lo ensena hasta que caduca o hasta que se cambia de pagina.
+    var _parcialVisto = 0;
     // Escrito como diccionario para que el comprobador sepa que _s[:clave] es
     // un acceso legitimo y no avise en cada compilacion.
     var _s as Lang.Dictionary = {};
@@ -74,7 +78,8 @@ class MainView extends Ui.View {
             :noActivity => Ui.loadResource(Rez.Strings.noActivity),
             :time => Ui.loadResource(Rez.Strings.time),
             :start => Ui.loadResource(Rez.Strings.start),
-            :lapStarts => Ui.loadResource(Rez.Strings.lapStarts)
+            :lapStarts => Ui.loadResource(Rez.Strings.lapStarts),
+            :split => Ui.loadResource(Rez.Strings.split)
         };
     }
 
@@ -83,6 +88,7 @@ class MainView extends Ui.View {
         // el corral pasajero.
         _avisoHasta = 0;
         _corralHasta = 0;
+        _parcialVisto = _estado.parcialEn;
         var n = (_estado.ordenPaginas as Lang.Array<Lang.Number>).size();
         _pagina = (_pagina + paso + n) % n;
     }
@@ -171,6 +177,19 @@ class MainView extends Ui.View {
         if (_estado.marcada()) {
             _descanso(dc, cx, cy, h, radio, vuelta, r);
             return;
+        }
+
+        // El parcial: al completar un kilometro (o milla) de la vuelta se
+        // impone cinco segundos, como el aviso de inicio, con el tiempo de
+        // ese tramo. Va detras del corral y del descanso -que mandan mas- y
+        // cualquier cambio de pagina lo quita (avanzar lo da por visto).
+        var parcialEn = _estado.parcialEn;
+        if (parcialEn > 0 && parcialEn != _parcialVisto) {
+            if (Sys.getTimer() < parcialEn + AVISO_MS) {
+                _parcial(dc, cx, cy, h, radio, vuelta);
+                return;
+            }
+            _parcialVisto = parcialEn;
         }
 
         // El indice se protege antes de indexar: si un cambio de ajustes desde
@@ -384,6 +403,27 @@ class MainView extends Ui.View {
         _txt(dc, cx, _yPie(cy, h), Gfx.FONT_XTINY, Tema.tenue(),
              (_estado.duracionVuelta / 60).format("%d") + " min · "
              + Fmt.distancia(_estado.kmPorVuelta) + " " + Fmt.unidad());
+    }
+
+    // El parcial: la pantalla emergente del kilometro (o milla) que se acaba
+    // de completar en la vuelta. Un aro fino de la tinta, el tiempo de ese
+    // tramo en grueso -que en un kilometro es a la vez el ritmo- y, debajo,
+    // cual es ("3 km") y en que vuelta se va. Si el tramo no tiene tiempo
+    // -se cruzaron dos de golpe- la cifra grande es el propio parcial.
+    function _parcial(dc, cx, cy, h, radio, vuelta) {
+        _arco(dc, cx, cy, radio, 1.0, Tema.tinta(), 4);
+        var cual = _estado.parcialNumero.format("%d") + " " + Fmt.unidad();
+        _txt(dc, cx, _yArriba(cy, h), Gfx.FONT_XTINY, Tema.tenue(), _s[:split]);
+        if (_estado.parcialSegundos != null) {
+            _txt(dc, cx, cy, Gfx.FONT_NUMBER_HOT, Tema.tinta(),
+                 Fmt.reloj(_estado.parcialSegundos));
+            _txt(dc, cx, _ySub(cy, h), Gfx.FONT_XTINY, Tema.verde(), cual);
+        } else {
+            _txt(dc, cx, cy, Gfx.FONT_NUMBER_HOT, Tema.tinta(), cual);
+        }
+        _txt(dc, cx, _yPie(cy, h), Gfx.FONT_XTINY, Tema.tenue(),
+             _s[:lap] + " " + vuelta.format("%d") + " · "
+             + Fmt.reloj(_estado.segundosEnLaVuelta()));
     }
 
     // El rotulo de arriba presenta la cifra ("Proxima salida") y debajo va que

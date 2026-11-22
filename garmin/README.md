@@ -50,7 +50,12 @@ El resto sale de cuatro ajustes puestos una vez desde el teléfono: cuánto dura
 la vuelta, cuánto mide, si vibra el corral y si la vuelta se marca sola —esto
 último viene puesto: el circuito de una backyard acaba donde empezó, y marcar
 a mano treinta veces son treinta ocasiones de olvidarlo—. No hay botón de
-pausa: la campana no espera a nadie.
+pausa: la campana no espera a nadie. Lo que sí se pausa, de fábrica, es la
+**grabación durante el descanso** (de la marca a la campana, ajuste «Pausar
+GPS al descansar»): el GPS no suma el paseo por la carpa y la traza no lo
+dibuja; la cuenta de la carrera no se entera, porque la lleva el reloj de
+pared. Y, opcional, el **aviso cada km/mi**: una emergente de cinco segundos
+con el tiempo de cada kilómetro (o milla) del yard.
 
 ## Las pantallas
 

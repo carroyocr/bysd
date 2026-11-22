@@ -1,11 +1,43 @@
 # Publicar Backyard en la Connect IQ Store
 
-Estado y guía de la ficha de Garmin. Actualizado el 8 de noviembre de 2026 (1.15.1 lista para subir; 1.14.0 publicada el 2 de noviembre).
+Estado y guía de la ficha de Garmin. Actualizado el 22 de noviembre de 2026 (1.16.0 lista para subir; 1.15.1 publicada).
 
 **Solo va a la tienda la app de reloj.** El campo de datos se compila y
 funciona, pero se decidió el 26 de agosto de 2026 **no publicarlo**: se queda
 en el repo, sin ficha. Los textos que había preparados para su ficha siguen
 abajo por si algún día cambia la decisión.
+
+## Estado — la 1.16.0, lista para subir
+
+22 de noviembre de 2026. Tres reseñas de la tienda sobre la 1.15.1, las tres
+atendidas:
+
+- **Aymeric** («l'utilisation du bouton back arrête l'activité»): en carrera
+  BACK se atendía como tecla (`onKey`, el LAP) y el comportamiento `onBack`
+  devolvía `false` para que un roce lateral no marcara; en los relojes cuyo
+  firmware entrega el botón por `onBack`, eso era el BACK de siempre:
+  sacar la única vista y cerrar la app con la grabación abierta. Ahora
+  `onBack` se traga el evento mientras hay sesión, sin marcar vuelta.
+- **Antoine De Gieter** («stop recording during rest, the GPS trace in the
+  base camp is a mess»): ajuste **«Pausar GPS al descansar»**, puesto de
+  fábrica. De la marca del yard a la campana la sesión queda parada
+  (`Session.stop()`, la pausa de Connect IQ) y la campana la reanuda; en el
+  FIT no se abre tramo en esa campana, así cada vuelta de Garmin Connect es
+  lo corrido de un yard. La cuenta de la carrera no cambia: la lleva el
+  reloj de pared.
+- **Daniel Cariaga** («quiero que me marque km a km»): ajuste **«Aviso cada
+  km/mi»**, apagado de fábrica. En cada kilómetro (o milla, según el reloj)
+  del yard, vibración corta y una pantalla emergente de cinco segundos con el
+  tiempo del tramo, que se retira sola o con cualquier cambio de página. No
+  toca el FIT: el yard sigue siendo la vuelta.
+
+Sin cambio en la lista de relojes. Compilada con el SDK 9.3. Los manuales
+ES/EN llevan los dos ajustes.
+
+Novedades para la ficha:
+
+- ES: «El GPS se pausa mientras descansas, aviso opcional cada km y BACK ya no cierra la carrera.»
+- EN: "GPS pauses while you rest, optional alert every km, and BACK no longer ends your race."
 
 ## Estado — la 1.15.1, lista para subir
 
@@ -301,6 +333,34 @@ para enseñárselo a un corredor.
 Para una **beta**, hoy la beta de la tienda solo la descarga el propio
 desarrollador; para que la prueben otros corredores, el reparto del `.prg`
 por cable sigue siendo el camino. Ver el README para instalar por USB.
+
+---
+
+## Novedades de la versión 1.16.0 (para el campo "What's New")
+
+**ES**
+
+> - El GPS se **pausa mientras descansas**: desde que marcas el yard hasta la
+>   campana la grabación queda parada, así la traza no recoge el paseo por la
+>   carpa ni suma distancia de más. Se reanuda sola con la campana. Se puede
+>   apagar en Ajustes («Pausar GPS al descansar»).
+> - Nuevo aviso opcional **cada km (o milla)** del yard: vibración corta y
+>   cinco segundos en pantalla con el tiempo de ese tramo («Aviso cada
+>   km/mi», apagado de fábrica).
+> - Arreglado: en algunos relojes el botón BACK cerraba la app en plena
+>   carrera. Ahora, con la carrera en marcha, BACK solo marca el yard.
+
+**EN**
+
+> - GPS **pauses while you rest**: from the moment you mark the yard until
+>   the bell, recording is paused, so the track doesn't pick up your wander
+>   around the tent or add extra distance. It resumes by itself with the
+>   bell. Can be turned off in Settings ("Pause GPS during rest").
+> - New optional alert **every km (or mile)** of the yard: a short buzz and
+>   five seconds on screen with the time for that stretch ("Alert every
+>   km/mi", off by default).
+> - Fixed: on some watches the BACK button closed the app mid-race. Now,
+>   with the race running, BACK only marks the yard.
 
 ---
 

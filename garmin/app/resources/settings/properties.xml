@@ -36,6 +36,15 @@
     <property id="lapOff" type="boolean">false</property>
     <property id="vibration" type="boolean">true</property>
     <property id="sound" type="boolean">true</property>
+    <!-- Pausar la grabacion en el descanso: de la marca de la vuelta a la
+         campana siguiente la sesion queda parada, como el STOP de una
+         actividad nativa, para que el GPS no sume el paseo por la carpa.
+         Puesto de fabrica. -->
+    <property id="restPause" type="boolean">true</property>
+    <!-- El aviso de parciales: cada kilometro (o milla, segun el reloj) de
+         la vuelta, con el tiempo de ese tramo, cinco segundos en pantalla.
+         Apagado de fabrica. -->
+    <property id="splitAlert" type="boolean">false</property>
     <!-- El fondo de la esfera: 0 oscuro (de fabrica), 1 claro. Es un numero
          y no un booleano para que algun dia quepan mas temas sin cambiar
          el ajuste. Lo lee Tema.mc, no RaceState. -->

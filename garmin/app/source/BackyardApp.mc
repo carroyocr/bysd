@@ -22,6 +22,10 @@ class BackyardApp extends App.AppBase {
     var estado;
 
     var _session = null;
+    // Si la sesion esta parada por el descanso (ver marcarVuelta): se
+    // reanuda en la campana. La sesion sigue existiendo -grabando() es
+    // true-, que es lo que protege el BACK y abre el menu de START.
+    var _pausada = false;
     var _timer;
 
     // La linea de salida, mientras esta en pantalla: el latido le pregunta
@@ -135,6 +139,9 @@ class BackyardApp extends App.AppBase {
         _vueltaVista = v == null ? 0 : v;
         _vueltaDelAviso = 0;
         _avisoDado = -1;
+        // Si se cerro descansando, se vuelve descansando: la sesion nueva
+        // arranca parada hasta la campana, como estaba la anterior.
+        if (estado.marcada()) { _pausar(); }
     }
 
     // El LAP del corredor: la vuelta termino, empieza el descanso. Solo vale
@@ -144,9 +151,30 @@ class BackyardApp extends App.AppBase {
         if (_session == null) { return; }
         if (!estado.marcarVuelta()) { return; }
         _session.addLap();
+        // Con la pausa en el descanso puesta, la grabacion se para aqui,
+        // como el STOP de una actividad nativa al llegar a la carpa: el GPS
+        // deja de sumar metros y la traza no recoge el paseo del
+        // campamento. Se reanuda sola en la campana (_quizaCampana).
+        _pausar();
         estado.guardar();
         _vibrar(500);
         _sonar(Attention.TONE_LAP);
+    }
+
+    // Para la sesion sin cerrarla. Session.stop() es la pausa de Connect
+    // IQ: start() la retoma sobre el mismo FIT, y save() la cierra. El
+    // cronometro de la actividad se detiene; la cuenta de la carrera no,
+    // porque esa la lleva el reloj de pared y no la sesion.
+    function _pausar() {
+        if (_session == null || _pausada || !estado.pausaDescanso) { return; }
+        _session.stop();
+        _pausada = true;
+    }
+
+    function _reanudarGrabacion() {
+        if (_session == null || !_pausada) { return; }
+        _session.start();
+        _pausada = false;
     }
 
     // Fin de carrera. Guardar cierra el FIT y lo deja listo para subir;
@@ -167,7 +195,8 @@ class BackyardApp extends App.AppBase {
             _timer.stop();
             _timer = null;
         }
-        _session.stop();
+        if (!_pausada) { _session.stop(); }
+        _pausada = false;
         if (guardar) {
             _session.save();
         } else {
@@ -193,6 +222,13 @@ class BackyardApp extends App.AppBase {
             marcarVuelta();
         }
         _quizaAvisar();
+        // El parcial: un kilometro (o milla) mas de la vuelta. Vibracion
+        // corta y el tono de marca; la pantalla lo ensena cinco segundos
+        // (MainView) y se retira sola.
+        if (estado.revisarParcial()) {
+            _vibrar(400);
+            _sonar(Attention.TONE_LAP);
+        }
         Ui.requestUpdate();
     }
 
@@ -207,7 +243,17 @@ class BackyardApp extends App.AppBase {
         var v = estado.vuelta();
         if (v == null || v <= _vueltaVista) { return; }
         _vueltaVista = v;
-        _session.addLap();
+        // Si se descansaba con la grabacion parada, la campana la retoma. Y
+        // entonces NO se abre tramo: el que abrio la marca no ha corrido ni
+        // un segundo -estaba parado-, asi que la vuelta que empieza sigue
+        // en el, y en el FIT cada tramo es lo corrido de un yard, sin el
+        // descanso. Un tramo de cero segundos entre medias solo ensuciaria
+        // la tabla de vueltas de Garmin Connect.
+        if (_pausada) {
+            _reanudarGrabacion();
+        } else {
+            _session.addLap();
+        }
         // Si la salida se dio sin fijar el GPS, el punto de meta se quedo sin
         // poner y la vuelta automatica no marcaria nunca. A la campana el
         // corredor esta en la linea: se repesca aqui, antes de guardar.

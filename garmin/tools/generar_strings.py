@@ -71,6 +71,9 @@ TABLA = {
     # El calentamiento como pantalla unica y el aviso de inicio de vuelta.
     "start":            ("Start",                   "Salida",              "Départ",               "Start",                 "Partenza",             "Largada"),
     "lapStarts":        ("Starting",                "Comienza",            "Début",                "Beginnt",               "Inizia",               "Começa"),
+    # El rotulo de la pantalla emergente del parcial: el kilometro (o la
+    # milla) que se acaba de completar en la vuelta.
+    "split":            ("Split",                   "Parcial",             "Partiel",              "Zwischenzeit",          "Parziale",             "Parcial"),
 
 
     # La linea de salida y el menu de terminar. Los del menu y el dialogo los
@@ -156,6 +159,12 @@ TABLA = {
     # Los tonos de la actividad: campana, marca y corral. El ajuste de
     # Sonidos del sistema del reloj manda por encima.
     "settingSound":     ("Sound",                   "Sonido",              "Son",                  "Ton",                   "Suono",                "Som"),
+    # Parar la grabacion mientras se descansa, de la marca a la campana,
+    # para que el GPS no sume el paseo por la carpa. Puesto de fabrica.
+    "settingRestPause": ("Pause GPS during rest",   "Pausar GPS al descansar","Pause GPS au repos",  "GPS-Pause bei Rast",    "Pausa GPS a riposo",   "Pausar GPS no descanso"),
+    # El aviso emergente de cada kilometro (o milla) de la vuelta. Apagado
+    # de fabrica.
+    "settingSplitAlert":("Alert every km/mi",       "Aviso cada km/mi",    "Alerte chaque km/mi",  "Alarm je km/mi",        "Avviso ogni km/mi",    "Aviso a cada km/mi"),
     # El fondo de la esfera: oscuro (de fabrica) o claro. En el telefono es
     # una lista; en el reloj, un ajuste que al tocarlo pasa al otro y lo
     # dice en el sub-rotulo. Lo pidio un usuario con Forerunner 255 (MIP).

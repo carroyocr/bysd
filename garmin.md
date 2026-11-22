@@ -1,5 +1,26 @@
 # Garmin — lo que queda
 
+**Pendiente a 22 de noviembre de 2026: subir la 1.16.0** (`garmin/build/backyard.iq`,
+rama `garmin-1.16.0`), la de las tres reseñas de la tienda sobre la 1.15.1
+(Aymeric, Antoine De Gieter y Daniel Cariaga, 15–22 de noviembre): **BACK
+ya no cierra la app en carrera** (`MainDelegate.onBack` se traga el evento
+mientras hay sesión, sin marcar: en algunos relojes el firmware entrega el
+botón por `onBack` y no por `onKey`, y devolver `false` sacaba la única vista
+con la grabación abierta); **pausa de la grabación en el descanso**
+(ajuste `restPause`, puesto de fábrica: `marcarVuelta` para la sesión con
+`Session.stop()` y la campana la reanuda **sin abrir tramo**, así cada vuelta
+del FIT es lo corrido de un yard; `reanudar` arranca parada si se cerró
+descansando; `terminar` no vuelve a parar lo ya parado); y el **aviso cada
+km/mi** (`splitAlert`, apagado de fábrica: `RaceState.revisarParcial` cuenta
+los enteros de `kmEnLaVuelta` en la unidad del reloj y guarda número, tiempo
+del tramo y `parcialEn`; `BackyardApp.tic` vibra 400 ms con `TONE_LAP` y
+`MainView._parcial` lo impone cinco segundos, detrás del corral y del
+descanso, y `avanzar` lo quita). Las notas ES/EN están en `garmin/PUBLICAR.md`
+y los dos manuales llevan los ajustes. **Lo que no se ha visto en reloj real:**
+que `elapsedDistance` siga bien tras reanudar (un hilo del foro dice que
+tarda unos segundos en moverse) y cómo pinta Garmin Connect la tabla de
+vueltas sin el tramo del descanso. Al publicar, contestar las tres reseñas.
+
 **Pendiente a 8 de noviembre de 2026: subir la 1.15.1** (`garmin/build/backyard.iq`;
 va como 1.15.1 porque el primer paquete de la 1.15.0, sin los atajos, se subió
 al portal sin publicarse y el portal no deja repetir el número),
