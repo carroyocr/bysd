@@ -128,7 +128,14 @@ TABLA = {
     # La hora de salida fija. En el reloj es una rueda; en el telefono un
     # numero HHMM, y la etiqueta larga explica el formato, el -1 y el -2.
     "settingStartTime": ("Start time",              "Hora de salida",      "Heure de départ",      "Startzeit",             "Ora di partenza",      "Hora de largada"),
-    "settingStartTimeFull": ("Start time (HHMM, -1 = auto, -2 = manual)", "Hora de salida (HHMM, -1 = automática, -2 = manual)", "Heure de départ (HHMM, -1 = auto, -2 = manuel)", "Startzeit (HHMM, -1 = automatisch, -2 = manuell)", "Ora di partenza (HHMM, -1 = auto, -2 = manuale)", "Hora de largada (HHMM, -1 = automática, -2 = manual)"),
+    # Los tres ajustes de la salida en el telefono, como listas: el modo
+    # (Auto, Manual u hora fija) y, para la hora fija, su hora y su minuto.
+    # Hasta la 1.16.0 era un solo numero (HHMM, -1 = auto, -2 = manual) y
+    # un usuario de la tienda no dio con el -2: en el telefono no hay
+    # codigos, hay listas.
+    "settingStartMode": ("Start mode",              "Modo de salida",      "Mode de départ",       "Startmodus",            "Modalità di partenza", "Modo de largada"),
+    "settingStartHour": ("Set time: hour",          "Hora fija: hora",     "Heure fixe : heure",   "Feste Zeit: Stunde",    "Ora fissa: ora",       "Hora fixa: hora"),
+    "settingStartMinute": ("Set time: minute",      "Hora fija: minuto",   "Heure fixe : minute",  "Feste Zeit: Minute",    "Ora fissa: minuto",    "Hora fixa: minuto"),
     "auto":             ("Auto",                    "Auto",                "Auto",                 "Auto",                  "Auto",                 "Auto"),
     # Salida manual: START es la campana del yard 1, para las carreras que
     # no salen a la hora en punto.
@@ -191,12 +198,12 @@ TABLA = {
     # El estado de cada pantalla en el catalogo de pantallas del reloj.
     "screenShown":      ("Shown",                   "Visible",             "Affiché",              "Sichtbar",              "Visibile",             "Visível"),
     "screenHidden":     ("Hidden",                  "Oculta",              "Masqué",               "Ausgeblendet",          "Nascosta",             "Oculta"),
-    "settingPageLap":   ("Yard screen: position (0 hides it)",     "Pantalla Yard: posición (0 la oculta)",     "Écran Yard : position (0 le masque)",      "Seite Yard: Position (0 blendet aus)",    "Schermata Yard: posizione (0 la nasconde)",   "Ecrã Yard: posição (0 oculta)"),
-    "settingPageMargin":("Margin screen: position (0 hides it)",   "Pantalla Margen: posición (0 la oculta)",   "Écran Marge : position (0 le masque)",     "Seite Puffer: Position (0 blendet aus)",  "Schermata Margine: posizione (0 la nasconde)","Ecrã Margem: posição (0 oculta)"),
-    "settingPageData":  ("Total data screen: position (0 hides it)","Pantalla Datos totales: posición (0 la oculta)","Écran Données totales : position (0 le masque)","Seite Gesamtdaten: Position (0 blendet aus)","Schermata Dati totali: posizione (0 la nasconde)","Ecrã Dados totais: posição (0 oculta)"),
-    "settingPageDataLap":("Data-per-yard screen: position (0 hides it)","Pantalla Datos por yard: posición (0 la oculta)","Écran Données par yard : position (0 le masque)","Seite Daten pro Yard: Position (0 blendet aus)","Schermata Dati per yard: posizione (0 la nasconde)","Ecrã Dados por yard: posição (0 oculta)"),
-    "settingPageTotal": ("Total screen: position (0 hides it)",    "Pantalla Total: posición (0 la oculta)",    "Écran Total : position (0 le masque)",     "Seite Gesamt: Position (0 blendet aus)",  "Schermata Totale: posizione (0 la nasconde)", "Ecrã Total: posição (0 oculta)"),
-    "settingPageClock": ("Clock screen: position (0 hides it)",    "Pantalla Reloj: posición (0 la oculta)",    "Écran Heure : position (0 le masque)",     "Seite Uhr: Position (0 blendet aus)",     "Schermata Ora: posizione (0 la nasconde)",    "Ecrã Hora: posição (0 oculta)"),
+    "settingPageLap":     ("Yard screen: position", "Pantalla Yard: posición", "Écran Yard : position", "Seite Yard: Position", "Schermata Yard: posizione", "Ecrã Yard: posição"),
+    "settingPageMargin":  ("Margin screen: position", "Pantalla Margen: posición", "Écran Marge : position", "Seite Puffer: Position", "Schermata Margine: posizione", "Ecrã Margem: posição"),
+    "settingPageData":    ("Total data screen: position", "Pantalla Datos totales: posición", "Écran Données totales : position", "Seite Gesamtdaten: Position", "Schermata Dati totali: posizione", "Ecrã Dados totais: posição"),
+    "settingPageDataLap": ("Data-per-yard screen: position", "Pantalla Datos por yard: posición", "Écran Données par yard : position", "Seite Daten pro Yard: Position", "Schermata Dati per yard: posizione", "Ecrã Dados por yard: posição"),
+    "settingPageTotal":   ("Total screen: position", "Pantalla Total: posición", "Écran Total : position", "Seite Gesamt: Position", "Schermata Totale: posizione", "Ecrã Total: posição"),
+    "settingPageClock":   ("Clock screen: position", "Pantalla Reloj: posición", "Écran Heure : position", "Seite Uhr: Position", "Schermata Ora: posizione", "Ecrã Hora: posição"),
 }
 
 # Las que se dibujan en la esfera. No cuentan para el aviso de largo ni las de

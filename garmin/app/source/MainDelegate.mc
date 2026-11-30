@@ -177,7 +177,7 @@ class MenuFinDelegate extends Ui.Menu2InputDelegate {
             // El resello solo actua si la campana 1 no ha sonado, que es
             // justo cuando el menu ofrecio la opcion; la campana la toca el
             // latido siguiente, que cierra el calentamiento en el FIT.
-            App.Properties.setValue("startTime", RaceState.SALIDA_MANUAL);
+            RaceState.guardarSalida(RaceState.SALIDA_MANUAL);
             _estado.leerAjustes();
             SalidaPickerDelegate.resellar(_estado);
             Ui.popView(Ui.SLIDE_DOWN);

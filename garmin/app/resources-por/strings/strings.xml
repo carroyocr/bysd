@@ -55,7 +55,9 @@
     <string id="discarded">Atividade descartada</string>
     <string id="settingsTitle">Ajustes do yard</string>
     <string id="settingStartTime">Hora de largada</string>
-    <string id="settingStartTimeFull">Hora de largada (HHMM, -1 = automática, -2 = manual)</string>
+    <string id="settingStartMode">Modo de largada</string>
+    <string id="settingStartHour">Hora fixa: hora</string>
+    <string id="settingStartMinute">Hora fixa: minuto</string>
     <string id="auto">Auto</string>
     <string id="manual">Manual</string>
     <string id="fixedTime">Hora fixa</string>
@@ -83,10 +85,10 @@
     <string id="screenDataLap">Dados por yard</string>
     <string id="screenShown">Visível</string>
     <string id="screenHidden">Oculta</string>
-    <string id="settingPageLap">Ecrã Yard: posição (0 oculta)</string>
-    <string id="settingPageMargin">Ecrã Margem: posição (0 oculta)</string>
-    <string id="settingPageData">Ecrã Dados totais: posição (0 oculta)</string>
-    <string id="settingPageDataLap">Ecrã Dados por yard: posição (0 oculta)</string>
-    <string id="settingPageTotal">Ecrã Total: posição (0 oculta)</string>
-    <string id="settingPageClock">Ecrã Hora: posição (0 oculta)</string>
+    <string id="settingPageLap">Ecrã Yard: posição</string>
+    <string id="settingPageMargin">Ecrã Margem: posição</string>
+    <string id="settingPageData">Ecrã Dados totais: posição</string>
+    <string id="settingPageDataLap">Ecrã Dados por yard: posição</string>
+    <string id="settingPageTotal">Ecrã Total: posição</string>
+    <string id="settingPageClock">Ecrã Hora: posição</string>
 </strings>

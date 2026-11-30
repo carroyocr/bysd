@@ -55,7 +55,9 @@
     <string id="discarded">Activité supprimée</string>
     <string id="settingsTitle">Réglages du yard</string>
     <string id="settingStartTime">Heure de départ</string>
-    <string id="settingStartTimeFull">Heure de départ (HHMM, -1 = auto, -2 = manuel)</string>
+    <string id="settingStartMode">Mode de départ</string>
+    <string id="settingStartHour">Heure fixe : heure</string>
+    <string id="settingStartMinute">Heure fixe : minute</string>
     <string id="auto">Auto</string>
     <string id="manual">Manuel</string>
     <string id="fixedTime">Heure fixe</string>
@@ -83,10 +85,10 @@
     <string id="screenDataLap">Données par yard</string>
     <string id="screenShown">Affiché</string>
     <string id="screenHidden">Masqué</string>
-    <string id="settingPageLap">Écran Yard : position (0 le masque)</string>
-    <string id="settingPageMargin">Écran Marge : position (0 le masque)</string>
-    <string id="settingPageData">Écran Données totales : position (0 le masque)</string>
-    <string id="settingPageDataLap">Écran Données par yard : position (0 le masque)</string>
-    <string id="settingPageTotal">Écran Total : position (0 le masque)</string>
-    <string id="settingPageClock">Écran Heure : position (0 le masque)</string>
+    <string id="settingPageLap">Écran Yard : position</string>
+    <string id="settingPageMargin">Écran Marge : position</string>
+    <string id="settingPageData">Écran Données totales : position</string>
+    <string id="settingPageDataLap">Écran Données par yard : position</string>
+    <string id="settingPageTotal">Écran Total : position</string>
+    <string id="settingPageClock">Écran Heure : position</string>
 </strings>

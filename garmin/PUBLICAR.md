@@ -1,13 +1,45 @@
 # Publicar Backyard en la Connect IQ Store
 
-Estado y guía de la ficha de Garmin. Actualizado el 22 de noviembre de 2026 (1.16.0 lista para subir; 1.15.1 publicada).
+Estado y guía de la ficha de Garmin. Actualizado el 30 de noviembre de 2026 (1.17.0 lista para subir; 1.16.0 publicada).
 
 **Solo va a la tienda la app de reloj.** El campo de datos se compila y
 funciona, pero se decidió el 26 de agosto de 2026 **no publicarlo**: se queda
 en el repo, sin ficha. Los textos que había preparados para su ficha siguen
 abajo por si algún día cambia la decisión.
 
-## Estado — la 1.16.0, lista para subir
+## Estado — la 1.17.0, lista para subir
+
+30 de noviembre de 2026. Un usuario de la tienda (Aakash Bisht, Instinct 2
+Solar) escribió por el formulario que «al editar los ajustes la app no
+funcionaba»: no había dado con que Manual era el `-2` del ajuste de hora
+de salida en Garmin Connect, y hasta que lo puso la app no hacía lo que
+esperaba. La regla que sale de ahí: **en el teléfono no hay códigos, hay
+listas.**
+
+- La hora de salida pasa a **tres listas**: «Modo de salida» (Auto · Manual
+  · Hora fija) y, para la hora fija, «Hora fija: hora» (00:00…23:00) y
+  «Hora fija: minuto» (00…55, de cinco en cinco, como la rueda del reloj).
+  Son las propiedades `startMode`, `startHour` y `startMinute`;
+  `RaceState.leerAjustes` las traduce a la forma interna de siempre
+  (`horaSalida`: HHMM, -1 Auto, -2 Manual) y `RaceState.guardarSalida` es
+  el único sitio por el que el reloj —menús, rueda y atajos— las escribe.
+- `startTime` sigue declarado en `properties.xml` pero fuera de
+  `settings.xml`: es donde las versiones anteriores guardaron la salida, y
+  la primera lectura tras actualizar lo traslada a las tres listas y lo
+  deja en -1. Quien tenía una hora fija puesta la conserva.
+- Las seis pantallas de carrera pasan de «posición (0 la oculta)» a una
+  lista: Oculta · 1 · … · 6. Mismos valores por debajo; el catálogo del
+  reloj no cambia.
+
+Sin cambio en la lista de relojes. Compilada con el SDK 9.3. Los manuales
+ES/EN describen los ajustes nuevos. Al publicar, avisar a Aakash.
+
+Novedades para la ficha:
+
+- ES: «Los ajustes del teléfono ya son listas: modo de salida, hora y minuto, y la posición de cada pantalla.»
+- EN: "Phone settings are now lists: start mode, hour and minute, and each screen's position."
+
+## Estado — la 1.16.0, publicada
 
 22 de noviembre de 2026. Tres reseñas de la tienda sobre la 1.15.1, las tres
 atendidas:
@@ -333,6 +365,25 @@ para enseñárselo a un corredor.
 Para una **beta**, hoy la beta de la tienda solo la descarga el propio
 desarrollador; para que la prueben otros corredores, el reparto del `.prg`
 por cable sigue siendo el camino. Ver el README para instalar por USB.
+
+---
+
+## Novedades de la versión 1.17.0 (para el campo "What's New")
+
+**ES**
+
+> - Los ajustes del teléfono ya no llevan códigos: el **modo de salida** se
+>   elige en una lista (Auto, Manual u Hora fija) y la hora fija tiene su
+>   hora y su minuto en listas. Lo que tenías puesto se conserva.
+> - La posición de cada pantalla de carrera también es una lista: Oculta o
+>   del 1 al 6.
+
+**EN**
+
+> - No more codes in the phone settings: the **start mode** is a list (Auto,
+>   Manual or Set time), and the set time has its hour and minute as lists.
+>   Whatever you had set is kept.
+> - Each race screen's position is a list too: Hidden or 1 to 6.
 
 ---
 

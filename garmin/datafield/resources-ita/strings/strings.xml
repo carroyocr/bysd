@@ -55,7 +55,9 @@
     <string id="discarded">Attività scartata</string>
     <string id="settingsTitle">Impostazioni yard</string>
     <string id="settingStartTime">Ora di partenza</string>
-    <string id="settingStartTimeFull">Ora di partenza (HHMM, -1 = auto, -2 = manuale)</string>
+    <string id="settingStartMode">Modalità di partenza</string>
+    <string id="settingStartHour">Ora fissa: ora</string>
+    <string id="settingStartMinute">Ora fissa: minuto</string>
     <string id="auto">Auto</string>
     <string id="manual">Manuale</string>
     <string id="fixedTime">Ora fissa</string>
@@ -83,10 +85,10 @@
     <string id="screenDataLap">Dati per yard</string>
     <string id="screenShown">Visibile</string>
     <string id="screenHidden">Nascosta</string>
-    <string id="settingPageLap">Schermata Yard: posizione (0 la nasconde)</string>
-    <string id="settingPageMargin">Schermata Margine: posizione (0 la nasconde)</string>
-    <string id="settingPageData">Schermata Dati totali: posizione (0 la nasconde)</string>
-    <string id="settingPageDataLap">Schermata Dati per yard: posizione (0 la nasconde)</string>
-    <string id="settingPageTotal">Schermata Totale: posizione (0 la nasconde)</string>
-    <string id="settingPageClock">Schermata Ora: posizione (0 la nasconde)</string>
+    <string id="settingPageLap">Schermata Yard: posizione</string>
+    <string id="settingPageMargin">Schermata Margine: posizione</string>
+    <string id="settingPageData">Schermata Dati totali: posizione</string>
+    <string id="settingPageDataLap">Schermata Dati per yard: posizione</string>
+    <string id="settingPageTotal">Schermata Totale: posizione</string>
+    <string id="settingPageClock">Schermata Ora: posizione</string>
 </strings>

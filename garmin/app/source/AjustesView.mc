@@ -219,7 +219,7 @@ class SalidaMenuDelegate extends Ui.Menu2InputDelegate {
     function onSelect(item) {
         var id = item.getId();
         if (id == :auto || id == :manual) {
-            App.Properties.setValue("startTime", id == :auto
+            RaceState.guardarSalida(id == :auto
                                     ? RaceState.SALIDA_AUTO
                                     : RaceState.SALIDA_MANUAL);
             _estado.leerAjustes();
@@ -636,7 +636,7 @@ class SalidaPickerDelegate {
     function onAccept(valores as Lang.Array) {
         var hora = valores[0] as Lang.Number;
         var minuto = valores[1] as Lang.Number;
-        App.Properties.setValue("startTime", (hora * 100) + minuto);
+        RaceState.guardarSalida((hora * 100) + minuto);
         _estado.leerAjustes();
         SalidaPickerDelegate.resellar(_estado);
         // Cierra la rueda, el menu de Auto/fija y el de ajustes.
@@ -682,7 +682,7 @@ class SalidaInicialDelegate {
     function onAccept(valores as Lang.Array) {
         var hora = valores[0] as Lang.Number;
         var minuto = valores[1] as Lang.Number;
-        App.Properties.setValue("startTime", (hora * 100) + minuto);
+        RaceState.guardarSalida((hora * 100) + minuto);
         _aLaLinea();
         return true;
     }
@@ -729,7 +729,7 @@ class ModoSalidaInicialDelegate extends Ui.Menu2InputDelegate {
     }
 
     function onSelect(item) {
-        App.Properties.setValue("startTime", item.getId() == :manual
+        RaceState.guardarSalida(item.getId() == :manual
                                 ? RaceState.SALIDA_MANUAL
                                 : RaceState.SALIDA_AUTO);
         SalidaInicialDelegate.aLaLinea(_estado);

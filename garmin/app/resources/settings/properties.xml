@@ -15,11 +15,21 @@
       cuatro primeros deben seguir iguales en los dos proyectos; autoLapKm es
       solo de la app, porque un campo de datos no puede marcar vueltas.
     -->
-    <!-- La hora de salida fija, como numero HHMM (700 = 7:00, 1830 = 6:30
-         PM). -1 es "automatica": el ancla se deduce al pulsar START,
-         redondeando a la marca de vuelta. -2 es "manual": START es la
-         campana del yard 1, para las carreras que no salen a la hora en
-         punto. -->
+    <!-- La salida, en tres piezas que el telefono enseña como listas: el
+         modo (0 automatica: el ancla se deduce al pulsar START, redondeando
+         a la marca de vuelta; 1 manual: START es la campana del yard 1,
+         para las carreras que no salen a la hora en punto; 2 hora fija) y,
+         para la hora fija, su hora (0-23) y su minuto (0-55, de cinco en
+         cinco). RaceState.guardarSalida es el unico que las escribe desde
+         el reloj. -->
+    <property id="startMode" type="number">0</property>
+    <property id="startHour" type="number">7</property>
+    <property id="startMinute" type="number">0</property>
+    <!-- Hasta la 1.16.0 la salida era este solo numero: HHMM (700 = 7:00),
+         -1 automatica, -2 manual. Se queda declarado, fuera de
+         settings.xml, para que lo guardado por esas versiones sobreviva a
+         la actualizacion: RaceState.leerAjustes lo pasa a las tres de
+         arriba la primera vez y lo deja en -1. -->
     <property id="startTime" type="number">-1</property>
     <property id="lapMinutes" type="number">60</property>
     <property id="lapDistance" type="float">6.7</property>

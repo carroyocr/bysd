@@ -55,7 +55,9 @@
     <string id="discarded">Actividad descartada</string>
     <string id="settingsTitle">Ajustes del yard</string>
     <string id="settingStartTime">Hora de salida</string>
-    <string id="settingStartTimeFull">Hora de salida (HHMM, -1 = automática, -2 = manual)</string>
+    <string id="settingStartMode">Modo de salida</string>
+    <string id="settingStartHour">Hora fija: hora</string>
+    <string id="settingStartMinute">Hora fija: minuto</string>
     <string id="auto">Auto</string>
     <string id="manual">Manual</string>
     <string id="fixedTime">Hora fija</string>
@@ -83,10 +85,10 @@
     <string id="screenDataLap">Datos por yard</string>
     <string id="screenShown">Visible</string>
     <string id="screenHidden">Oculta</string>
-    <string id="settingPageLap">Pantalla Yard: posición (0 la oculta)</string>
-    <string id="settingPageMargin">Pantalla Margen: posición (0 la oculta)</string>
-    <string id="settingPageData">Pantalla Datos totales: posición (0 la oculta)</string>
-    <string id="settingPageDataLap">Pantalla Datos por yard: posición (0 la oculta)</string>
-    <string id="settingPageTotal">Pantalla Total: posición (0 la oculta)</string>
-    <string id="settingPageClock">Pantalla Reloj: posición (0 la oculta)</string>
+    <string id="settingPageLap">Pantalla Yard: posición</string>
+    <string id="settingPageMargin">Pantalla Margen: posición</string>
+    <string id="settingPageData">Pantalla Datos totales: posición</string>
+    <string id="settingPageDataLap">Pantalla Datos por yard: posición</string>
+    <string id="settingPageTotal">Pantalla Total: posición</string>
+    <string id="settingPageClock">Pantalla Reloj: posición</string>
 </strings>

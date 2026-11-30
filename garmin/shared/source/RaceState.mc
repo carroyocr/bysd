@@ -68,9 +68,14 @@ class RaceState {
     // La hora de salida fija, como HHMM (700 = 7:00). Los negativos son los
     // dos modos sin hora: SALIDA_AUTO deduce el ancla de la hora a la que se
     // pulsa START (redondeando a la marca de vuelta), y SALIDA_MANUAL hace
-    // de START la campana misma. El telefono escribe el numero tal cual.
+    // de START la campana misma. Es la forma interna; en las propiedades
+    // vive como tres listas (startMode, startHour, startMinute), que es lo
+    // que el telefono sabe ensenar sin codigos, y guardarSalida() traduce.
     static const SALIDA_AUTO = -1;
     static const SALIDA_MANUAL = -2;
+    static const MODO_AUTO = 0;
+    static const MODO_MANUAL = 1;
+    static const MODO_FIJO = 2;
     var horaSalida = SALIDA_AUTO;
     var avisoCorral = true;
     // La meta automatica viene puesta de fabrica (ver properties.xml). El
@@ -171,14 +176,19 @@ class RaceState {
             kmPorVuelta = vuelta.toFloat();
         }
 
-        var salida = _ajuste("startTime", SALIDA_AUTO);
+        _trasladarSalidaVieja();
         horaSalida = SALIDA_AUTO;
-        if (salida != null) {
-            var s = salida.toNumber();
-            // Solo un HHMM legitimo o el manual valen; cualquier otra cosa
-            // es automatica.
-            if (s == SALIDA_MANUAL || (s >= 0 && s <= 2359 && (s % 100) < 60)) {
-                horaSalida = s;
+        var modo = _ajuste("startMode", MODO_AUTO);
+        if (modo != null && modo.toNumber() == MODO_MANUAL) {
+            horaSalida = SALIDA_MANUAL;
+        } else if (modo != null && modo.toNumber() == MODO_FIJO) {
+            var h = _ajuste("startHour", 7);
+            var m = _ajuste("startMinute", 0);
+            h = h == null ? 7 : h.toNumber();
+            m = m == null ? 0 : m.toNumber();
+            // Solo una hora legitima vale; cualquier otra cosa es automatica.
+            if (h >= 0 && h <= 23 && m >= 0 && m <= 59) {
+                horaSalida = (h * 100) + m;
             }
         }
 
@@ -238,6 +248,48 @@ class RaceState {
             orden = orden.add(vs[mejor]);
         }
         ordenPaginas = orden;
+    }
+
+    // Guarda la salida en las propiedades que lee el telefono: el modo y,
+    // si es hora fija, su hora y su minuto. Recibe la forma interna (HHMM,
+    // SALIDA_AUTO o SALIDA_MANUAL) y es el unico sitio por el que el reloj
+    // escribe la salida: los menus, la rueda y los atajos pasan por aqui.
+    // El minuto se redondea a cinco, que es lo que ofrecen las listas del
+    // telefono y la rueda del reloj.
+    static function guardarSalida(salida) {
+        try {
+            if (salida == SALIDA_MANUAL) {
+                App.Properties.setValue("startMode", MODO_MANUAL);
+            } else if (salida == null || salida < 0) {
+                App.Properties.setValue("startMode", MODO_AUTO);
+            } else {
+                var m = (((salida % 100) + 2) / 5) * 5;
+                if (m > 55) { m = 55; }
+                App.Properties.setValue("startMode", MODO_FIJO);
+                App.Properties.setValue("startHour", salida / 100);
+                App.Properties.setValue("startMinute", m);
+            }
+        } catch (e) {
+        }
+    }
+
+    // Hasta la 1.16.0 la salida era un solo numero en startTime (HHMM, -1
+    // automatica, -2 manual). Quien actualiza con una hora guardada ahi la
+    // conserva: se traslada a las tres propiedades nuevas una sola vez y
+    // startTime vuelve a -1, que es "nada que trasladar". El campo de datos
+    // no declara startTime y aqui no hace nada.
+    function _trasladarSalidaVieja() {
+        var viejo = _ajuste("startTime", SALIDA_AUTO);
+        if (viejo == null) { return; }
+        var s = viejo.toNumber();
+        if (s == SALIDA_AUTO) { return; }
+        if (s == SALIDA_MANUAL || (s >= 0 && s <= 2359 && (s % 100) < 60)) {
+            guardarSalida(s);
+        }
+        try {
+            App.Properties.setValue("startTime", SALIDA_AUTO);
+        } catch (e) {
+        }
     }
 
     function _ajuste(clave, porDefecto) {
