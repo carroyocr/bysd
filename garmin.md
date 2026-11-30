@@ -1,6 +1,22 @@
 # Garmin — lo que queda
 
-**Pendiente a 22 de noviembre de 2026: subir la 1.16.0** (`garmin/build/backyard.iq`,
+**Pendiente a 30 de noviembre de 2026: subir la 1.17.0** (`garmin/build/backyard.iq`,
+rama `garmin-instinct2-ajustes`): **los ajustes del teléfono son listas, no
+códigos.** Lo pidió el caso de Aakash Bisht (Instinct 2 Solar, por el
+formulario de la tienda el 30 de noviembre): «al editar los ajustes la app no
+funciona» era que no había dado con el `-2` de Manual. La hora de salida son
+ahora tres propiedades —`startMode` (0 Auto, 1 Manual, 2 hora fija),
+`startHour` y `startMinute`— que el teléfono enseña como listas;
+`RaceState.leerAjustes` las traduce a `horaSalida` (HHMM, -1, -2, la forma
+interna de siempre) y `RaceState.guardarSalida` es el único que las escribe
+desde el reloj. `startTime` queda declarado y oculto, y `_trasladarSalidaVieja`
+pasa lo guardado por las versiones anteriores a las tres listas una sola vez.
+Las pantallas (`pageLap`…`pageClock`) pasan a lista Oculta · 1 · … · 6 con
+los mismos valores. Reproducido antes en el simulador del Instinct 2 (CIQ
+3.4.2, 96 KB) que el menú de ajustes del reloj no se cae: el fallo era de
+descubribilidad, no de la app. Al publicar, avisar a Aakash.
+
+**Publicada el 22 de noviembre de 2026: la 1.16.0** (`garmin/build/backyard.iq`,
 rama `garmin-1.16.0`), la de las tres reseñas de la tienda sobre la 1.15.1
 (Aymeric, Antoine De Gieter y Daniel Cariaga, 15–22 de noviembre): **BACK
 ya no cierra la app en carrera** (`MainDelegate.onBack` se traga el evento

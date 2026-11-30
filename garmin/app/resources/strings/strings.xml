@@ -56,7 +56,9 @@
     <string id="discarded">Activity discarded</string>
     <string id="settingsTitle">Yard settings</string>
     <string id="settingStartTime">Start time</string>
-    <string id="settingStartTimeFull">Start time (HHMM, -1 = auto, -2 = manual)</string>
+    <string id="settingStartMode">Start mode</string>
+    <string id="settingStartHour">Set time: hour</string>
+    <string id="settingStartMinute">Set time: minute</string>
     <string id="auto">Auto</string>
     <string id="manual">Manual</string>
     <string id="fixedTime">Set time</string>
@@ -84,10 +86,10 @@
     <string id="screenDataLap">Data per yard</string>
     <string id="screenShown">Shown</string>
     <string id="screenHidden">Hidden</string>
-    <string id="settingPageLap">Yard screen: position (0 hides it)</string>
-    <string id="settingPageMargin">Margin screen: position (0 hides it)</string>
-    <string id="settingPageData">Total data screen: position (0 hides it)</string>
-    <string id="settingPageDataLap">Data-per-yard screen: position (0 hides it)</string>
-    <string id="settingPageTotal">Total screen: position (0 hides it)</string>
-    <string id="settingPageClock">Clock screen: position (0 hides it)</string>
+    <string id="settingPageLap">Yard screen: position</string>
+    <string id="settingPageMargin">Margin screen: position</string>
+    <string id="settingPageData">Total data screen: position</string>
+    <string id="settingPageDataLap">Data-per-yard screen: position</string>
+    <string id="settingPageTotal">Total screen: position</string>
+    <string id="settingPageClock">Clock screen: position</string>
 </strings>

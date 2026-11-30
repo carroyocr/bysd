@@ -55,7 +55,9 @@
     <string id="discarded">Aktivität verworfen</string>
     <string id="settingsTitle">Yard-Einstellungen</string>
     <string id="settingStartTime">Startzeit</string>
-    <string id="settingStartTimeFull">Startzeit (HHMM, -1 = automatisch, -2 = manuell)</string>
+    <string id="settingStartMode">Startmodus</string>
+    <string id="settingStartHour">Feste Zeit: Stunde</string>
+    <string id="settingStartMinute">Feste Zeit: Minute</string>
     <string id="auto">Auto</string>
     <string id="manual">Manuell</string>
     <string id="fixedTime">Feste Zeit</string>
@@ -83,10 +85,10 @@
     <string id="screenDataLap">Daten pro Yard</string>
     <string id="screenShown">Sichtbar</string>
     <string id="screenHidden">Ausgeblendet</string>
-    <string id="settingPageLap">Seite Yard: Position (0 blendet aus)</string>
-    <string id="settingPageMargin">Seite Puffer: Position (0 blendet aus)</string>
-    <string id="settingPageData">Seite Gesamtdaten: Position (0 blendet aus)</string>
-    <string id="settingPageDataLap">Seite Daten pro Yard: Position (0 blendet aus)</string>
-    <string id="settingPageTotal">Seite Gesamt: Position (0 blendet aus)</string>
-    <string id="settingPageClock">Seite Uhr: Position (0 blendet aus)</string>
+    <string id="settingPageLap">Seite Yard: Position</string>
+    <string id="settingPageMargin">Seite Puffer: Position</string>
+    <string id="settingPageData">Seite Gesamtdaten: Position</string>
+    <string id="settingPageDataLap">Seite Daten pro Yard: Position</string>
+    <string id="settingPageTotal">Seite Gesamt: Position</string>
+    <string id="settingPageClock">Seite Uhr: Position</string>
 </strings>

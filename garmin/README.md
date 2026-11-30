@@ -27,7 +27,7 @@ reglas son las de una backyard de verdad:
   salida queda corregido de raíz, y como el ancla se guarda en epoch, un
   cambio de hora a mitad de carrera no mueve ninguna campana. Para las
   carreras que no salen a la hora en punto está la **salida Manual**
-  (`startTime = -2`): START es la campana del yard 1 y las siguientes caen
+  (ajuste «Modo de salida», que en el teléfono es una lista: Auto, Manual u Hora fija): START es la campana del yard 1 y las siguientes caen
   cada vuelta desde ese instante, sin redondear ni depender del reloj de
   la organización. Sin calentamiento ni arranque solo. Dos atajos para la
   salida que se retrasa: en la línea de salida, DOWN alterna Auto (u hora

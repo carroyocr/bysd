@@ -121,7 +121,7 @@ class StartView extends Ui.View {
             _antesDeManual = _estado.horaSalida;
             nuevo = RaceState.SALIDA_MANUAL;
         }
-        App.Properties.setValue("startTime", nuevo);
+        RaceState.guardarSalida(nuevo);
         _estado.leerAjustes();
         // Un cambio de modo es un cambio de campana: lo armado para la
         // anterior no vale para la nueva.

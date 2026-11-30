@@ -1,8 +1,62 @@
 <?xml version="1.0"?>
 <settings>
-    <!-- La hora de salida fija va primero: es lo primero que se decide. -->
-    <setting propertyKey="@Properties.startTime" title="@Strings.settingStartTimeFull">
-        <settingConfig type="numeric" min="-2" max="2359"/>
+    <!-- La salida va primero: es lo primero que se decide. Son tres listas
+         y no un numero con codigos (hasta la 1.16.0 era HHMM, -1 = auto,
+         -2 = manual, y un usuario de la tienda no dio con el -2). El modo,
+         y para la hora fija su hora y su minuto, en pasos de cinco como la
+         rueda del reloj. startTime sigue en properties.xml, oculto: es
+         donde las versiones anteriores guardaron la salida, y RaceState lo
+         traslada a estas tres la primera vez. -->
+    <setting propertyKey="@Properties.startMode" title="@Strings.settingStartMode">
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.auto</listEntry>
+            <listEntry value="1">@Strings.manual</listEntry>
+            <listEntry value="2">@Strings.fixedTime</listEntry>
+        </settingConfig>
+    </setting>
+    <setting propertyKey="@Properties.startHour" title="@Strings.settingStartHour">
+        <settingConfig type="list">
+            <listEntry value="0">00:00</listEntry>
+            <listEntry value="1">01:00</listEntry>
+            <listEntry value="2">02:00</listEntry>
+            <listEntry value="3">03:00</listEntry>
+            <listEntry value="4">04:00</listEntry>
+            <listEntry value="5">05:00</listEntry>
+            <listEntry value="6">06:00</listEntry>
+            <listEntry value="7">07:00</listEntry>
+            <listEntry value="8">08:00</listEntry>
+            <listEntry value="9">09:00</listEntry>
+            <listEntry value="10">10:00</listEntry>
+            <listEntry value="11">11:00</listEntry>
+            <listEntry value="12">12:00</listEntry>
+            <listEntry value="13">13:00</listEntry>
+            <listEntry value="14">14:00</listEntry>
+            <listEntry value="15">15:00</listEntry>
+            <listEntry value="16">16:00</listEntry>
+            <listEntry value="17">17:00</listEntry>
+            <listEntry value="18">18:00</listEntry>
+            <listEntry value="19">19:00</listEntry>
+            <listEntry value="20">20:00</listEntry>
+            <listEntry value="21">21:00</listEntry>
+            <listEntry value="22">22:00</listEntry>
+            <listEntry value="23">23:00</listEntry>
+        </settingConfig>
+    </setting>
+    <setting propertyKey="@Properties.startMinute" title="@Strings.settingStartMinute">
+        <settingConfig type="list">
+            <listEntry value="0">00</listEntry>
+            <listEntry value="5">05</listEntry>
+            <listEntry value="10">10</listEntry>
+            <listEntry value="15">15</listEntry>
+            <listEntry value="20">20</listEntry>
+            <listEntry value="25">25</listEntry>
+            <listEntry value="30">30</listEntry>
+            <listEntry value="35">35</listEntry>
+            <listEntry value="40">40</listEntry>
+            <listEntry value="45">45</listEntry>
+            <listEntry value="50">50</listEntry>
+            <listEntry value="55">55</listEntry>
+        </settingConfig>
     </setting>
     <setting propertyKey="@Properties.lapMinutes" title="@Strings.settingLapMinutes">
         <settingConfig type="numeric" min="1" max="1440"/>
@@ -72,25 +126,74 @@
         </settingConfig>
     </setting>
 
-    <!-- Las pantallas de carrera: la posicion de cada una (1 primera) y el 0
-         como "oculta". La etiqueta de cada ajuste lo explica; los empates los
-         resuelve la app por el orden de fabrica. -->
+    <!-- Las pantallas de carrera: la posicion de cada una (1 primera) u
+         "oculta", como lista; los empates los resuelve la app por el orden
+         de fabrica. El 0 de "oculta" es el mismo valor que escribe el
+         catalogo del reloj. -->
     <setting propertyKey="@Properties.pageLap" title="@Strings.settingPageLap">
-        <settingConfig type="numeric" min="0" max="6"/>
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.screenHidden</listEntry>
+            <listEntry value="1">1</listEntry>
+            <listEntry value="2">2</listEntry>
+            <listEntry value="3">3</listEntry>
+            <listEntry value="4">4</listEntry>
+            <listEntry value="5">5</listEntry>
+            <listEntry value="6">6</listEntry>
+        </settingConfig>
     </setting>
     <setting propertyKey="@Properties.pageMargin" title="@Strings.settingPageMargin">
-        <settingConfig type="numeric" min="0" max="6"/>
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.screenHidden</listEntry>
+            <listEntry value="1">1</listEntry>
+            <listEntry value="2">2</listEntry>
+            <listEntry value="3">3</listEntry>
+            <listEntry value="4">4</listEntry>
+            <listEntry value="5">5</listEntry>
+            <listEntry value="6">6</listEntry>
+        </settingConfig>
     </setting>
     <setting propertyKey="@Properties.pageData" title="@Strings.settingPageData">
-        <settingConfig type="numeric" min="0" max="6"/>
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.screenHidden</listEntry>
+            <listEntry value="1">1</listEntry>
+            <listEntry value="2">2</listEntry>
+            <listEntry value="3">3</listEntry>
+            <listEntry value="4">4</listEntry>
+            <listEntry value="5">5</listEntry>
+            <listEntry value="6">6</listEntry>
+        </settingConfig>
     </setting>
     <setting propertyKey="@Properties.pageDataLap" title="@Strings.settingPageDataLap">
-        <settingConfig type="numeric" min="0" max="6"/>
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.screenHidden</listEntry>
+            <listEntry value="1">1</listEntry>
+            <listEntry value="2">2</listEntry>
+            <listEntry value="3">3</listEntry>
+            <listEntry value="4">4</listEntry>
+            <listEntry value="5">5</listEntry>
+            <listEntry value="6">6</listEntry>
+        </settingConfig>
     </setting>
     <setting propertyKey="@Properties.pageTotal" title="@Strings.settingPageTotal">
-        <settingConfig type="numeric" min="0" max="6"/>
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.screenHidden</listEntry>
+            <listEntry value="1">1</listEntry>
+            <listEntry value="2">2</listEntry>
+            <listEntry value="3">3</listEntry>
+            <listEntry value="4">4</listEntry>
+            <listEntry value="5">5</listEntry>
+            <listEntry value="6">6</listEntry>
+        </settingConfig>
     </setting>
     <setting propertyKey="@Properties.pageClock" title="@Strings.settingPageClock">
-        <settingConfig type="numeric" min="0" max="6"/>
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.screenHidden</listEntry>
+            <listEntry value="1">1</listEntry>
+            <listEntry value="2">2</listEntry>
+            <listEntry value="3">3</listEntry>
+            <listEntry value="4">4</listEntry>
+            <listEntry value="5">5</listEntry>
+            <listEntry value="6">6</listEntry>
+        </settingConfig>
     </setting>
 </settings>
