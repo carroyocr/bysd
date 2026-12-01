@@ -112,9 +112,10 @@ def monto_esperado(registro: dict, costo: float) -> float:
 # costo entero, y el cupo ya esta reservado.
 PAGO_PAGADO = "pagado"
 PAGO_ABONO = "abono"
+PAGO_COMPROMISO = "compromiso"
 PAGO_PENDIENTE = "pendiente"
 PAGO_SIN_COSTO = "sin_costo"
-ESTADOS_PAGO = (PAGO_PAGADO, PAGO_ABONO, PAGO_PENDIENTE, PAGO_SIN_COSTO)
+ESTADOS_PAGO = (PAGO_PAGADO, PAGO_ABONO, PAGO_COMPROMISO, PAGO_PENDIENTE, PAGO_SIN_COSTO)
 
 
 def estado_pago(registro: dict) -> str:
@@ -123,6 +124,12 @@ def estado_pago(registro: dict) -> str:
     La cortesia manda sobre todo: por dentro cuenta como pagado, pero decir
     "pagado" esconderia que entro sin costo. Un plazo pendiente o rechazado
     **no** es un abono: ese dinero todavia no cuenta y el saldo es el total.
+
+    El **compromiso** es la palabra del atleta, tomada por la organizacion
+    desde el panel: no ha pagado nada, pero se comprometio a ir y a pagar, y
+    con eso se le cuenta el cupo. No entro dinero, asi que el saldo sigue
+    siendo el costo entero; en cuanto paga, manda el pago y el compromiso
+    queda de historia.
     """
     if registro.get("inscripcion_cortesia"):
         return PAGO_SIN_COSTO
@@ -130,6 +137,8 @@ def estado_pago(registro: dict) -> str:
         return PAGO_PAGADO
     if (registro.get("plazo_pago") or {}).get("estado") == APROBADO:
         return PAGO_ABONO
+    if registro.get("compromiso_pago"):
+        return PAGO_COMPROMISO
     return PAGO_PENDIENTE
 
 

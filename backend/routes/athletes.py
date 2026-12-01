@@ -2599,7 +2599,7 @@ class EmailRecipientFilter(BaseModel):
     race_code: Optional[str] = None
     manual_emails: Optional[list] = None
     reg_status: Optional[str] = None  # estado de la inscripción (solo filtro 'inscribed')
-    payment: Optional[str] = None  # 'paid', 'pending', 'in_review' (solo filtro 'inscribed')
+    payment: Optional[str] = None  # 'paid', 'pending', 'in_review', 'por_confirmar', 'compromiso' (solo filtro 'inscribed')
     activity_id: Optional[str] = None  # actividad concreta (solo filtro 'activity'; vacío = todas)
     media_type: Optional[str] = None  # tipo de medio (solo filtro 'press')
     sponsor_status: Optional[str] = None  # etapa del pipeline (solo filtro 'sponsors')
@@ -2641,6 +2641,17 @@ def _inscribed_registration_query(race_code, reg_status, payment):
         query["inscripcion_cortesia"] = {"$ne": True}
         query["plazo_pago.estado"] = {"$nin": ["aprobado", "pendiente"]}
         query["payment_receipt.status"] = {"$ne": "pending_review"}
+        # Quien dio su palabra ya tiene el cupo contado: a el no va este aviso.
+        query["compromiso_pago"] = {"$exists": False}
+    elif payment == "compromiso":
+        # Con el cupo asegurado por su compromiso de pago y nada pagado aun:
+        # es a quien se le recuerda que tiene que pagar.
+        if not reg_status:
+            query["status"] = {"$ne": "cancelled"}
+        query["payment_status"] = {"$ne": "paid"}
+        query["inscripcion_cortesia"] = {"$ne": True}
+        query["plazo_pago.estado"] = {"$ne": "aprobado"}
+        query["compromiso_pago"] = {"$exists": True}
     elif payment:
         raise HTTPException(status_code=400, detail="Filtro de pago inválido")
     return query

@@ -299,6 +299,18 @@ def test_el_estado_del_pago_distingue_el_abono():
     assert plazos.estado_pago(sin_aprobar) == plazos.PAGO_PENDIENTE
 
 
+def test_el_compromiso_de_pago_se_distingue_y_debe_el_costo_entero():
+    """No entro dinero: el estado lo dice y el saldo es el costo. Un abono
+    aprobado o un pago mandan sobre el compromiso, que queda de historia."""
+    compromiso = registro(compromiso_pago={"nota": "Va", "fecha": None, "por": "admin"})
+    assert plazos.estado_pago(compromiso) == plazos.PAGO_COMPROMISO
+    assert plazos.saldo_pendiente(compromiso, COSTO) == COSTO
+    assert plazos.estado_pago(registro(compromiso_pago={"nota": ""}, payment_status="paid")) == plazos.PAGO_PAGADO
+    con_abono = registro(compromiso_pago={"nota": ""},
+                         plazo_pago={"estado": plazos.APROBADO, "monto_abonado": 1500})
+    assert plazos.estado_pago(con_abono) == plazos.PAGO_ABONO
+
+
 def test_la_cortesia_manda_sobre_el_estado_del_pago():
     """Por dentro cuenta como pagado, pero decir pagado esconde que entro sin costo."""
     cortesia = registro(payment_status="paid", inscripcion_cortesia=True)

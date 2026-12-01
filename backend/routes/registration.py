@@ -2,7 +2,7 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile, File, Form, D
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, EmailStr, Field, validator
 from typing import Optional, Literal
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from bson import ObjectId
 import os
 import secrets
@@ -1385,7 +1385,7 @@ async def get_payment_info_for_athlete(token: str):
         {"edit_token": token},
         {"_id": 0, "nombre": 1, "apellidos": 1, "email": 1, "race_code": 1, 
          "payment_status": 1, "payment_receipt": 1, "plazo_pago": 1,
-         "status": 1, "inscripcion_cortesia": 1}
+         "status": 1, "inscripcion_cortesia": 1, "compromiso_pago": 1}
     )
     
     if not registration:
@@ -1441,7 +1441,7 @@ async def ver_plazo(token: str):
         {"edit_token": token},
         {"_id": 0, "nombre": 1, "apellidos": 1, "email": 1, "race_code": 1, "bib": 1,
          "status": 1, "payment_status": 1, "payment_receipt": 1, "plazo_pago": 1,
-         "inscripcion_cortesia": 1},
+         "inscripcion_cortesia": 1, "compromiso_pago": 1},
     )
     if not registration:
         raise HTTPException(status_code=404, detail="No encontramos tu inscripción")
@@ -2374,6 +2374,108 @@ async def quitar_inscripcion_cortesia(email: str, race_code: str):
     )
 
     return {"message": "Se quitó la cortesía. La inscripción queda con el pago pendiente."}
+
+
+class CompromisoRequest(BaseModel):
+    """Lo que acordó la organización con quien no ha podido pagar pero va a ir."""
+    nota: Optional[str] = None
+    fecha: Optional[str] = None  # para cuándo se comprometió a pagar (AAAA-MM-DD)
+
+
+def _fecha_del_compromiso(valor: Optional[str]) -> Optional[str]:
+    if valor in (None, ""):
+        return None
+    try:
+        return date.fromisoformat(str(valor).strip()[:10]).isoformat()
+    except ValueError:
+        raise HTTPException(status_code=400, detail="La fecha del compromiso no es válida")
+
+
+@admin_router.post("/compromiso/{email}")
+async def marcar_compromiso_de_pago(
+    email: str,
+    race_code: str,
+    datos: CompromisoRequest,
+    usuario: dict = Depends(require_permission("athletes")),
+):
+    """Tomarle el compromiso a quien no ha podido pagar pero va a ir.
+
+    Le asegura el cupo como si fuera un abono sin dinero (`services/cupos.py`):
+    cuenta en los cupos asegurados y sale en la lista pública. El pago sigue
+    pendiente y el saldo es el costo entero: no entró dinero, y anotarlo como
+    pagado lo borraría de los papeles. En cuanto pague, manda el pago y el
+    compromiso queda de historia en la ficha.
+    """
+    registration = await registrations_collection.find_one({
+        "email": email.lower(),
+        "race_code": race_code
+    })
+    if not registration:
+        raise HTTPException(status_code=404, detail="Registro no encontrado")
+    if registration.get("status") == "cancelled":
+        raise HTTPException(status_code=400, detail="Esta inscripción está cancelada")
+    if registration.get("compromiso_pago"):
+        raise HTTPException(status_code=400, detail="Esta inscripción ya tiene el compromiso tomado")
+    if cupos.asegurado(registration):
+        raise HTTPException(
+            status_code=400,
+            detail="Este atleta ya tiene el cupo asegurado: no hace falta tomarle el compromiso."
+        )
+
+    # El compromiso ocupa cupo como cualquier otro asegurado.
+    sin_cupo = cupos.impedimento_para_asegurar(registration, await cupos.resumen(db, race_code))
+    if sin_cupo:
+        raise HTTPException(status_code=409, detail=sin_cupo)
+
+    ahora = datetime.now(timezone.utc)
+    compromiso = {
+        "nota": (datos.nota or "").strip(),
+        "fecha": _fecha_del_compromiso(datos.fecha),
+        "por": usuario.get("username", ""),
+        "at": ahora,
+    }
+    await registrations_collection.update_one(
+        {"email": email.lower(), "race_code": race_code},
+        {"$set": {
+            **_fuera_de_la_lista_de_espera(registration),
+            "compromiso_pago": compromiso,
+            "updated_at": ahora,
+        }}
+    )
+
+    import asyncio as _asyncio
+    from routes.push import avisar_atleta
+    _asyncio.create_task(avisar_atleta(
+        db, email.lower(),
+        "Compromiso registrado",
+        "Tu cupo queda asegurado por tu compromiso de pago. Recuerda completar tu pago.",
+        {"tipo": "compromiso_pago"},
+    ))
+
+    compromiso["at"] = ahora.isoformat()
+    return {"message": "Compromiso de pago tomado: el cupo queda asegurado", "compromiso_pago": compromiso}
+
+
+@admin_router.delete("/compromiso/{email}")
+async def quitar_compromiso_de_pago(email: str, race_code: str):
+    """Retirar el compromiso: el cupo vuelve a depender del pago."""
+    registration = await registrations_collection.find_one({
+        "email": email.lower(),
+        "race_code": race_code
+    })
+    if not registration:
+        raise HTTPException(status_code=404, detail="Registro no encontrado")
+    if not registration.get("compromiso_pago"):
+        raise HTTPException(status_code=400, detail="Esta inscripción no tiene compromiso de pago")
+
+    await registrations_collection.update_one(
+        {"email": email.lower(), "race_code": race_code},
+        {
+            "$set": {"updated_at": datetime.now(timezone.utc)},
+            "$unset": {"compromiso_pago": ""},
+        }
+    )
+    return {"message": "Se retiró el compromiso. El cupo vuelve a depender del pago."}
 
 
 # El sub-router admin se monta al final, cuando ya estan definidas sus rutas.

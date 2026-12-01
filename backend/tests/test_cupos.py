@@ -31,12 +31,14 @@ COMPROBANTE_SIN_REVISAR = {"status": "registered", "payment_status": "pending",
 COMPROBANTE_RECHAZADO = {"status": "registered", "payment_status": "pending",
                          "payment_receipt": {"status": "rejected"}}
 SIN_PAGAR = {"status": "registered", "payment_status": "pending"}
+COMPROMISO = {"status": "registered", "payment_status": "pending",
+              "compromiso_pago": {"nota": "Va seguro", "fecha": "2026-12-20", "por": "admin"}}
 EN_LISTA_VIEJA = {"status": "waitlist", "payment_status": "pending"}
 CANCELADO = {"status": "cancelled", "payment_status": "paid"}
 
 
 def test_que_asegura_el_cupo_y_que_no():
-    for registro in (PAGADO, CORTESIA, ABONO_APROBADO):
+    for registro in (PAGADO, CORTESIA, ABONO_APROBADO, COMPROMISO):
         assert cupos.asegurado(registro)
     for registro in (SIN_PAGAR, ABONO_SIN_REVISAR, ABONO_RECHAZADO,
                      COMPROBANTE_SIN_REVISAR, COMPROBANTE_RECHAZADO, EN_LISTA_VIEJA):
@@ -133,3 +135,28 @@ def test_lo_que_ve_el_corredor():
 
     pagado = cupos.para_el_corredor(PAGADO, c)
     assert pagado["situacion"] == cupos.ASEGURADO and pagado["mensaje"] == ""
+
+
+def test_el_compromiso_de_pago_asegura_el_cupo_sin_dinero():
+    """La organizacion le toma la palabra a quien no ha podido pagar pero va a
+    ir: cuenta como asegurado, y se sabe cuantos lo estan solo por su palabra."""
+    c = cupos.contar([PAGADO] * 3 + [COMPROMISO] * 2 + [SIN_PAGAR], 10)
+    assert (c["asegurados"], c["con_compromiso"], c["por_confirmar"]) == (5, 2, 1)
+    assert c["disponibles"] == 5
+    assert cupos.con_compromiso(COMPROMISO)
+    assert not cupos.con_compromiso(PAGADO)
+    # Al corredor se le dice que su cupo es por su compromiso, no que esta pagado.
+    lectura = cupos.para_el_corredor(COMPROMISO, c)
+    assert lectura["situacion"] == cupos.ASEGURADO
+    assert "compromiso" in lectura["mensaje"]
+    # Y puede pagar aunque ya no quede cupo que pagar: el suyo esta asegurado.
+    lleno = cupos.contar([PAGADO] * 9 + [COMPROMISO], 10)
+    assert cupos.impedimento_para_pagar(COMPROMISO, lleno) is None
+    assert cupos.impedimento_para_asegurar(SIN_PAGAR, lleno)
+
+
+def test_el_compromiso_no_cuenta_dos_veces_cuando_ya_pago():
+    """Pago despues de comprometerse: es un pagado mas, no un compromiso."""
+    pago_despues = {**COMPROMISO, "payment_status": "paid"}
+    c = cupos.contar([pago_despues], 10)
+    assert (c["asegurados"], c["con_compromiso"]) == (1, 0)

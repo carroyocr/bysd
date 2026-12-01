@@ -8,8 +8,11 @@ Desde entonces la inscripcion sin pagar **sigue activa pero no garantiza el
 cupo**. Nadie se borra ni se pasa a lista de espera; lo que cambia es que
 reserva el cupo:
 
-- **asegurado**: pago completo, entro sin costo o tiene un abono aprobado (el
-  plazo para saldar sigue hasta el 15 de noviembre, `services/plazos.py`);
+- **asegurado**: pago completo, entro sin costo, tiene un abono aprobado (el
+  plazo para saldar sigue hasta el 15 de noviembre, `services/plazos.py`) o la
+  organizacion le tomo el **compromiso de pago** desde el panel: no ha pagado,
+  pero dio su palabra de ir y de pagar, y se le cuenta el cupo como si fuera
+  un abono sin dinero (`compromiso_pago` en la inscripcion);
 - **en revision**: mando un comprobante o un abono y la organizacion aun no lo
   ha revisado. No esta asegurado, pero se le guarda el sitio mientras tanto:
   es lo que hace que el ultimo cupo sea de quien pago primero y no de a quien
@@ -41,7 +44,7 @@ LIMITE_POR_DEFECTO = 120
 # Lo que hace falta leer de una inscripcion para saber como esta su cupo.
 CAMPOS = {
     "status": 1, "payment_status": 1, "inscripcion_cortesia": 1,
-    "plazo_pago.estado": 1, "payment_receipt.status": 1,
+    "plazo_pago.estado": 1, "payment_receipt.status": 1, "compromiso_pago": 1,
 }
 
 # El aviso, con las mismas palabras en el correo, en la web y en la app.
@@ -61,13 +64,23 @@ MENSAJE_EN_ESPERA = (
     "Todos los cupos están asegurados o con un pago en revisión. Tu inscripción sigue "
     "activa y quedas en lista de espera: si se libera un cupo, podrás pagar y asegurarlo."
 )
+MENSAJE_COMPROMISO = (
+    "Tu cupo está asegurado por el compromiso de pago que acordaste con la organización. "
+    "Recuerda completar tu pago."
+)
 
 
 def asegurado(registro: dict) -> bool:
     """Si esta inscripcion tiene el cupo a salvo."""
     return plazos.estado_pago(registro) in (
         plazos.PAGO_PAGADO, plazos.PAGO_ABONO, plazos.PAGO_SIN_COSTO,
+        plazos.PAGO_COMPROMISO,
     )
+
+
+def con_compromiso(registro: dict) -> bool:
+    """Si el cupo lo asegura un compromiso de pago y no un pago."""
+    return plazos.estado_pago(registro) == plazos.PAGO_COMPROMISO
 
 
 def en_revision(registro: dict) -> bool:
@@ -88,12 +101,14 @@ def contar(registros, limite: int) -> dict:
       que decide si alguien mas puede mandar un pago.
     """
     limite = int(limite or 0)
-    asegurados = revision = por_confirmar = 0
+    asegurados = revision = por_confirmar = compromisos = 0
     for r in registros:
         if r.get("status") == "cancelled":
             continue
         if asegurado(r):
             asegurados += 1
+            if con_compromiso(r):
+                compromisos += 1
         elif en_revision(r):
             revision += 1
         else:
@@ -102,6 +117,8 @@ def contar(registros, limite: int) -> dict:
     return {
         "limite": limite,
         "asegurados": asegurados,
+        # Cuantos de los asegurados lo estan por su palabra y no por su pago.
+        "con_compromiso": compromisos,
         "en_revision": revision,
         "por_confirmar": por_confirmar,
         "disponibles": max(limite - asegurados, 0),
@@ -149,7 +166,7 @@ def para_el_corredor(registro: dict, cupos: dict) -> dict:
     como = situacion(registro, cupos)
     return {
         "situacion": como,
-        "mensaje": mensaje(como),
+        "mensaje": MENSAJE_COMPROMISO if con_compromiso(registro) else mensaje(como),
         "mensaje_abono": MENSAJE_ABONO if como == POR_CONFIRMAR else "",
         "limite": cupos.get("limite"),
         "asegurados": cupos.get("asegurados"),
