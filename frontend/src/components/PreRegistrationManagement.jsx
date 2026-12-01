@@ -9,7 +9,7 @@ import {
   Hash, Shirt, Phone, Mail, Calendar, MapPin, Heart, Flag,
   ChevronDown, ChevronUp, AlertCircle, CheckCircle, Download,
   Send, Loader2, CreditCard, FileImage, Award, TrendingUp, ArrowUpDown,
-  QrCode, ArrowUpCircle, Ticket, Wallet
+  QrCode, ArrowUpCircle, Ticket, Wallet, Handshake
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAdminRace } from '../contexts/AdminRaceContext';
@@ -18,6 +18,15 @@ import { adminFetch } from '../lib/adminApi';
 import { token as sesionToken } from '../lib/sesion';
 
 const API_URL = process.env.REACT_APP_BACKEND_URL;
+
+// Lo que se acordó con el atleta, para el tooltip de la insignia.
+const textoDelCompromiso = (compromiso) => {
+  if (!compromiso) return '';
+  const partes = [];
+  if (compromiso.fecha) partes.push(`Se comprometió a pagar el ${compromiso.fecha}`);
+  if (compromiso.nota) partes.push(compromiso.nota);
+  return partes.join(' · ');
+};
 
 // Calculate experience score (50% years experience, 50% max distance)
 const calculateExperienceScore = (registration) => {
@@ -697,6 +706,74 @@ export default function PreRegistrationManagement() {
     }
   };
 
+  /* --------- Compromiso de pago (no ha pagado, pero va a ir) --------- */
+
+  // La organización le toma la palabra a quien no ha podido pagar pero va a
+  // ir: el cupo queda asegurado como con un abono, sin que entre dinero. El
+  // pago sigue pendiente con el saldo entero; cuando paga, el compromiso
+  // queda de historia en la ficha.
+  const [compromisoTarget, setCompromisoTarget] = useState(null); // registro completo
+  const [compromisoForm, setCompromisoForm] = useState({ nota: '', fecha: '' });
+  const [guardandoCompromiso, setGuardandoCompromiso] = useState(false);
+
+  const abrirCompromiso = (reg) => {
+    setCompromisoTarget(reg);
+    setCompromisoForm({
+      nota: reg.compromiso_pago?.nota || '',
+      fecha: reg.compromiso_pago?.fecha || ''
+    });
+  };
+
+  const marcarCompromiso = async () => {
+    setGuardandoCompromiso(true);
+    try {
+      const response = await adminFetch(
+        `${API_URL}/api/registration/admin/compromiso/${encodeURIComponent(compromisoTarget.email)}?race_code=${raceCode}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nota: compromisoForm.nota.trim(), fecha: compromisoForm.fecha || null })
+        }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        toast.success('Compromiso tomado: el cupo queda asegurado');
+        setCompromisoTarget(null);
+        loadData();
+      } else {
+        toast.error(data.detail || 'Error al tomar el compromiso');
+      }
+    } catch (error) {
+      console.error('Error tomando el compromiso:', error);
+      toast.error('Error de conexión');
+    } finally {
+      setGuardandoCompromiso(false);
+    }
+  };
+
+  const quitarCompromiso = async () => {
+    setGuardandoCompromiso(true);
+    try {
+      const response = await adminFetch(
+        `${API_URL}/api/registration/admin/compromiso/${encodeURIComponent(compromisoTarget.email)}?race_code=${raceCode}`,
+        { method: 'DELETE' }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        toast.success('Se retiró el compromiso. El cupo vuelve a depender del pago.');
+        setCompromisoTarget(null);
+        loadData();
+      } else {
+        toast.error(data.detail || 'Error al retirar el compromiso');
+      }
+    } catch (error) {
+      console.error('Error retirando el compromiso:', error);
+      toast.error('Error de conexión');
+    } finally {
+      setGuardandoCompromiso(false);
+    }
+  };
+
   const assignNextBib = () => {
     setEditForm(prev => ({ ...prev, bib: nextBib }));
   };
@@ -753,7 +830,8 @@ export default function PreRegistrationManagement() {
       'BIB', 'Nombre', 'Apellidos', 'Email', 'Teléfono', 'Nacionalidad', 
       'Ciudad', 'Fecha Nacimiento', 'Sexo', 'Talla', 'Personalización',
       'Tipo Sangre', 'Estado', 'Pago', 'Abonado', 'Saldo Pendiente', 'Salda el',
-      'Sin Costo', 'Motivo Sin Costo', 'Fecha Registro'
+      'Sin Costo', 'Motivo Sin Costo', 'Compromiso de Pago', 'Compromiso Nota',
+      'Compromiso Fecha', 'Fecha Registro'
     ];
 
     const rows = filteredRegistrations.map(reg => [
@@ -777,6 +855,9 @@ export default function PreRegistrationManagement() {
       reg.inscripcion_cortesia ? 'Sí' : '',
       // Las comas parten la fila del CSV: el motivo es texto libre
       (reg.cortesia_motivo || '').replace(/,/g, ';'),
+      reg.compromiso_pago ? 'Sí' : '',
+      (reg.compromiso_pago?.nota || '').replace(/,/g, ';'),
+      reg.compromiso_pago?.fecha || '',
       reg.created_at
     ]);
 
@@ -824,6 +905,16 @@ export default function PreRegistrationManagement() {
       return (
         <Badge className="bg-amber-500" title={`Salda el ${reg.plazo_pago?.fecha_propuesta || ''}`}>
           <Wallet className="w-3 h-3 mr-1" />Abono
+        </Badge>
+      );
+    }
+    // Dio su palabra de ir y de pagar, y la organización se la tomó: el cupo
+    // está asegurado sin que haya entrado dinero. Decir "Pendiente" lo
+    // dejaría igual que a quien no ha dicho nada.
+    if (reg.estado_pago === 'compromiso') {
+      return (
+        <Badge className="bg-sky-700" title={textoDelCompromiso(reg.compromiso_pago)}>
+          <Handshake className="w-3 h-3 mr-1" />Compromiso
         </Badge>
       );
     }
@@ -924,6 +1015,7 @@ export default function PreRegistrationManagement() {
                     <p className="text-xs text-muted-foreground">Cupos asegurados</p>
                     <p className="text-[11px] text-muted-foreground">
                       {stats.cupos.en_revision} en revisión · {stats.cupos.por_confirmar} por confirmar
+                      {stats.cupos.con_compromiso > 0 && ` · ${stats.cupos.con_compromiso} con compromiso`}
                     </p>
                   </div>
                 </div>
@@ -1340,6 +1432,7 @@ export default function PreRegistrationManagement() {
               <option value="all">Todos los pagos</option>
               <option value="pagado">Pagado</option>
               <option value="abono">Abono (con saldo)</option>
+              <option value="compromiso">Compromiso de pago</option>
               <option value="pendiente">Pendiente</option>
               <option value="sin_costo">Sin costo</option>
             </select>
@@ -1574,6 +1667,18 @@ export default function PreRegistrationManagement() {
                                 <Wallet className="w-4 h-4" />
                               </Button>
                             )}
+                            {(reg.estado_pago === 'pendiente' || reg.estado_pago === 'compromiso') && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => abrirCompromiso(reg)}
+                                className={`h-8 ${reg.estado_pago === 'compromiso' ? 'text-sky-700 hover:text-sky-800 hover:bg-sky-50' : ''}`}
+                                title={reg.estado_pago === 'compromiso' ? 'Compromiso de pago' : 'Tomar compromiso de pago (va a ir, no ha pagado)'}
+                                data-testid={`compromiso-btn-${reg.email}`}
+                              >
+                                <Handshake className="w-4 h-4" />
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               variant="ghost"
@@ -1801,6 +1906,26 @@ export default function PreRegistrationManagement() {
                               </p>
                             </div>
                           )}
+                          {reg.compromiso_pago && (
+                            <div className="mt-4 p-3 bg-sky-50 border border-sky-200 rounded" data-testid={`compromiso-bloque-${reg.email}`}>
+                              <h4 className="font-semibold text-sm mb-1 flex items-center gap-2 text-sky-800">
+                                <Handshake className="w-4 h-4" /> Compromiso de pago
+                                {reg.estado_pago !== 'compromiso' && (
+                                  <span className="text-xs font-normal text-sky-700">· ya pagó</span>
+                                )}
+                              </h4>
+                              {reg.compromiso_pago.nota && (
+                                <p className="text-sm text-sky-900">{reg.compromiso_pago.nota}</p>
+                              )}
+                              <p className="text-xs text-sky-700 mt-1">
+                                {reg.compromiso_pago.fecha
+                                  ? `Se comprometió a pagar el ${new Date(`${reg.compromiso_pago.fecha}T12:00:00`).toLocaleDateString('es-DO')} · `
+                                  : 'Sin fecha de pago acordada · '}
+                                Tomado por {reg.compromiso_pago.por || 'el panel'}
+                                {reg.compromiso_pago.at ? ` el ${new Date(reg.compromiso_pago.at).toLocaleDateString('es-DO')}` : ''}
+                              </p>
+                            </div>
+                          )}
                           {reg.motivacion && (
                             <div className="mt-4 p-3 bg-background rounded border">
                               <h4 className="font-semibold text-sm mb-1">Motivación:</h4>
@@ -1890,6 +2015,85 @@ export default function PreRegistrationManagement() {
                   data-testid="cortesia-confirm"
                 >
                   {guardandoCortesia ? 'Guardando...' : 'Marcar y notificar'}
+                </Button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Compromiso de pago */}
+      {compromisoTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" data-testid="compromiso-modal">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full">
+            <div className="px-6 py-4 border-b">
+              <h3 className="font-semibold text-lg flex items-center gap-2">
+                <Handshake className="w-5 h-5 text-sky-700" />
+                Compromiso de pago
+              </h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                {compromisoTarget.nombre} {compromisoTarget.apellidos} — {compromisoTarget.email}
+              </p>
+            </div>
+            <div className="px-6 py-4 space-y-3">
+              <div className="space-y-1">
+                <Label htmlFor="compromiso-nota" className="text-sm">¿Qué se acordó? (opcional)</Label>
+                <textarea
+                  id="compromiso-nota"
+                  value={compromisoForm.nota}
+                  onChange={(e) => setCompromisoForm(prev => ({ ...prev, nota: e.target.value }))}
+                  rows={3}
+                  placeholder="Ej: Confirmó por WhatsApp que va; paga cuando cobre en diciembre"
+                  className="w-full px-3 py-2 border rounded-md bg-background resize-none text-sm"
+                  disabled={!!compromisoTarget.compromiso_pago}
+                  data-testid="compromiso-nota-input"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="compromiso-fecha" className="text-sm">¿Para cuándo se comprometió a pagar? (opcional)</Label>
+                <Input
+                  id="compromiso-fecha"
+                  type="date"
+                  value={compromisoForm.fecha}
+                  onChange={(e) => setCompromisoForm(prev => ({ ...prev, fecha: e.target.value }))}
+                  disabled={!!compromisoTarget.compromiso_pago}
+                  data-testid="compromiso-fecha-input"
+                />
+              </div>
+              {compromisoTarget.compromiso_pago ? (
+                <div className="text-xs text-muted-foreground bg-muted/40 rounded p-3">
+                  Tomado por {compromisoTarget.compromiso_pago.por || 'el panel'}
+                  {compromisoTarget.compromiso_pago.at
+                    ? ` el ${new Date(compromisoTarget.compromiso_pago.at).toLocaleDateString('es-DO')}`
+                    : ''}. Al retirarlo, el cupo vuelve a depender del pago.
+                </div>
+              ) : (
+                <div className="text-xs text-muted-foreground bg-muted/40 rounded p-3">
+                  El cupo queda asegurado y el atleta sale en la lista de participantes, pero el pago
+                  sigue pendiente con el saldo entero: no se anota ningún ingreso. Se le avisa por la app;
+                  no sale ningún correo. Cuando pague, apruébale el comprobante como a cualquier otro.
+                </div>
+              )}
+            </div>
+            <div className="px-6 py-4 border-t flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setCompromisoTarget(null)}>Cancelar</Button>
+              {compromisoTarget.compromiso_pago ? (
+                <Button
+                  variant="outline"
+                  className="text-red-600 border-red-300 hover:bg-red-50"
+                  onClick={quitarCompromiso}
+                  disabled={guardandoCompromiso}
+                  data-testid="compromiso-quitar"
+                >
+                  {guardandoCompromiso ? 'Retirando...' : 'Retirar compromiso'}
+                </Button>
+              ) : (
+                <Button
+                  onClick={marcarCompromiso}
+                  disabled={guardandoCompromiso}
+                  data-testid="compromiso-confirm"
+                >
+                  {guardandoCompromiso ? 'Guardando...' : 'Tomar compromiso'}
                 </Button>
               )}
             </div>

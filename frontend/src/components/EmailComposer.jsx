@@ -50,6 +50,7 @@ export const PAYMENT_OPTIONS = [
   { value: 'pending', label: 'Pendiente (sin comprobante)' },
   { value: 'in_review', label: 'Comprobante en revisión' },
   { value: 'por_confirmar', label: 'Cupo por confirmar (sin pago ni abono)' },
+  { value: 'compromiso', label: 'Con compromiso de pago (no ha pagado)' },
 ];
 
 export default function EmailComposer() {
