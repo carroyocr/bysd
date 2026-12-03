@@ -1394,12 +1394,15 @@ export default function MyProfilePage() {
                       <div className="space-y-4">
                         {myRaces.map(race => {
                           const canCancel = !race.payment_receipt_status && race.status === 'registered';
+                          // Dada de baja por falta de pago: se le dice y se le
+                          // lleva a pedir volver, nada mas.
+                          const deBaja = race.status === 'baja';
                           const receiptPending = race.payment_receipt_status === 'pending_review';
                           // Desde la lista de espera no se paga: aun no hay cupo,
                           // y cobrar antes obliga a devolver el dinero. Con un
                           // comprobante ya enviado, otro solo duplica la revision.
                           const showPaymentLink = race.edit_token &&
-                            race.status !== 'waitlist' &&
+                            race.status !== 'waitlist' && race.status !== 'baja' &&
                             race.payment_status !== 'paid' &&
                             !race.payment_receipt_status;
                           // Pedir plazo tiene sentido en el mismo caso que subir
@@ -1418,7 +1421,8 @@ export default function MyProfilePage() {
                                   {race.bib && <Badge variant="outline">BIB #{race.bib}</Badge>}
                                   <div>
                                     <Badge variant={race.payment_status === 'paid' ? 'default' : receiptPending ? 'outline' : 'secondary'}>
-                                      {race.payment_status === 'paid' ? 'Pagado'
+                                      {deBaja ? 'Dada de baja'
+                                        : race.payment_status === 'paid' ? 'Pagado'
                                         : receiptPending ? 'Comprobante en revision'
                                         : race.cupo?.situacion === 'asegurado' ? 'Cupo asegurado'
                                         : race.cupo?.situacion === 'en_espera' ? 'En lista de espera'
@@ -1428,10 +1432,23 @@ export default function MyProfilePage() {
                                   </div>
                                 </div>
                               </div>
+                              {deBaja && (
+                                <div className="mt-3 p-3 rounded-lg text-sm bg-muted text-muted-foreground" data-testid={`baja-aviso-${race.registration_id}`}>
+                                  <p>{race.baja?.mensaje}</p>
+                                  {race.baja?.solicitud_estado === 'pendiente' && (
+                                    <p className="mt-2 text-amber-700">Tu solicitud para volver está en revisión{race.baja.solicitud_fecha ? `: propusiste pagar el ${race.baja.solicitud_fecha}` : ''}.</p>
+                                  )}
+                                  {race.baja?.solicitud_estado !== 'pendiente' && race.edit_token && (
+                                    <Button size="sm" className="mt-3" onClick={() => window.open(`/reactivar-inscripcion?token=${race.edit_token}`, '_blank')} data-testid={`reactivar-btn-${race.registration_id}`}>
+                                      <CalendarClock className="w-3 h-3 mr-2" /> Quiero seguir: me comprometo a participar
+                                    </Button>
+                                  )}
+                                </div>
+                              )}
                               {/* El cupo se asegura pagando, no inscribiéndose: quien
                                   aún no paga lo lee aquí con las mismas palabras
                                   del correo. */}
-                              {race.cupo?.mensaje && race.cupo.situacion !== 'en_revision' && (
+                              {!deBaja && race.cupo?.mensaje && race.cupo.situacion !== 'en_revision' && (
                                 <div
                                   className={`mt-3 p-3 rounded-lg text-sm ${race.cupo.situacion === 'en_espera' ? 'bg-muted text-muted-foreground' : 'bg-amber-50 border border-amber-200 text-amber-900'}`}
                                   data-testid={`cupo-aviso-${race.registration_id}`}

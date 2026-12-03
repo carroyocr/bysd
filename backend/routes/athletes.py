@@ -12,7 +12,7 @@ import html
 import logging
 import re
 
-from services import correo_turnos, cupos, rate_limit
+from services import bajas, correo_turnos, cupos, rate_limit
 from services.auth import (
     ALGORITHM,
     ATHLETE_SECRET_KEY,
@@ -1243,6 +1243,17 @@ async def get_my_races(authorization: str = Header(None)):
             ),
             # Si su cupo esta asegurado o por confirmar, con el aviso que toca.
             "cupo": cupo,
+            # Dada de baja por falta de pago (`services/bajas.py`): el perfil
+            # lo dice y lleva a la pagina de volver. Solo lo que hace falta
+            # pintar; quien la dio y el motivo se quedan en el panel.
+            "baja": (
+                {
+                    "mensaje": bajas.MENSAJE_BAJA,
+                    "solicitud_estado": ((reg.get("baja") or {}).get("solicitud") or {}).get("estado"),
+                    "solicitud_fecha": ((reg.get("baja") or {}).get("solicitud") or {}).get("fecha_pago"),
+                }
+                if bajas.de_baja(reg) else None
+            ),
             "edit_token": edit_token,
             "laps_completed": reg.get("laps_completed", 0),
             "is_active": race_config.get("is_active", False) if race_config else False
@@ -1281,6 +1292,12 @@ async def register_for_race(data: RaceRegistrationRequest, authorization: str = 
             {"email": athlete["email"]}
         ]
     })
+    if existing and bajas.de_baja(existing):
+        raise HTTPException(
+            status_code=400,
+            detail="Tu inscripción a esta carrera quedó dada de baja. Si vas a participar, "
+                   "solicita volver desde el enlace que recibiste por correo.",
+        )
     if existing:
         raise HTTPException(status_code=400, detail="Ya estás inscrito en esta carrera")
     
@@ -2620,7 +2637,7 @@ def _inscribed_registration_query(race_code, reg_status, payment):
             raise HTTPException(status_code=400, detail="Estado de inscripción inválido")
         query["status"] = reg_status
     else:
-        query["status"] = {"$nin": ["cancelled", "waitlist"]}
+        query["status"] = {"$nin": [*bajas.INACTIVAS, "waitlist"]}
     if payment == "paid":
         query["payment_status"] = "paid"
     elif payment == "pending":
@@ -2631,23 +2648,20 @@ def _inscribed_registration_query(race_code, reg_status, payment):
         query["payment_receipt.status"] = "pending_review"
     elif payment == "por_confirmar":
         # Con el cupo por confirmar: ni pagado, ni cortesia, ni con un abono
-        # aprobado o enviado, ni con un comprobante en revision. Es a quien va
-        # el aviso de «tu cupo no esta garantizado»: los demas ya movieron
-        # ficha y decirles lo mismo seria injusto. Tambien entran los de la
-        # lista de espera de antes, que ahora pueden pagar como cualquiera.
-        if not reg_status:
-            query["status"] = {"$ne": "cancelled"}
-        query["payment_status"] = {"$ne": "paid"}
-        query["inscripcion_cortesia"] = {"$ne": True}
-        query["plazo_pago.estado"] = {"$nin": ["aprobado", "pendiente"]}
-        query["payment_receipt.status"] = {"$ne": "pending_review"}
-        # Quien dio su palabra ya tiene el cupo contado: a el no va este aviso.
-        query["compromiso_pago"] = {"$exists": False}
+        # aprobado o enviado, ni con un comprobante en revision, ni con el
+        # compromiso tomado. Es a quien va el aviso de «tu cupo no esta
+        # garantizado» y, llegado el momento, la baja (`services/bajas.py`,
+        # que es de donde sale el criterio para que los dos digan lo mismo).
+        # Tambien entran los de la lista de espera de antes.
+        estado = query.get("status")
+        query.update(bajas.filtro_sin_pago_ni_acuerdo())
+        if reg_status:
+            query["status"] = estado
     elif payment == "compromiso":
         # Con el cupo asegurado por su compromiso de pago y nada pagado aun:
         # es a quien se le recuerda que tiene que pagar.
         if not reg_status:
-            query["status"] = {"$ne": "cancelled"}
+            query["status"] = bajas.ACTIVA["status"]
         query["payment_status"] = {"$ne": "paid"}
         query["inscripcion_cortesia"] = {"$ne": True}
         query["plazo_pago.estado"] = {"$ne": "aprobado"}
@@ -2689,11 +2703,13 @@ def _enlaces_del_destinatario(edit_token) -> dict:
     from services.template_email_service import BASE_URL
 
     if not edit_token:
-        return {"athlete_plazo_link": "", "athlete_cancel_link": "", "athlete_edit_link": ""}
+        return {"athlete_plazo_link": "", "athlete_cancel_link": "", "athlete_edit_link": "",
+                "athlete_reactivar_link": ""}
     return {
         "athlete_plazo_link": f"{BASE_URL}/plazo-de-pago?token={edit_token}",
         "athlete_cancel_link": f"{BASE_URL}/cancelar-registro?token={edit_token}",
         "athlete_edit_link": f"{BASE_URL}/inscripcion/editar/{edit_token}",
+        "athlete_reactivar_link": f"{BASE_URL}/reactivar-inscripcion?token={edit_token}",
     }
 
 
@@ -3491,8 +3507,8 @@ async def admin_get_whatsapp_recipients(data: WhatsAppRecipientFilter, authoriza
                 query = {"race_code": data.race_code} if data.race_code else {}
                 if data.filter_type == "waitlist":
                     query["status"] = "waitlist"
-                else:  # not_inscribed: se excluyen las inscripciones canceladas
-                    query["status"] = {"$ne": "cancelled"}
+                else:  # not_inscribed: se excluyen las canceladas y las dadas de baja
+                    query["status"] = bajas.ACTIVA["status"]
             regs = await database.registrations.find(query, {"athlete_id": 1}).to_list(1000)
             matched_ids = {r["athlete_id"] for r in regs if r.get("athlete_id")}
 

@@ -33,6 +33,7 @@ import NotaPrensaPage from './pages/NotaPrensaPage';
 import PaymentReceiptPage from './pages/PaymentReceiptPage';
 import PlazoPagoPage from './pages/PlazoPagoPage';
 import CancelRegistrationPage from './pages/CancelRegistrationPage';
+import ReactivarInscripcionPage from './pages/ReactivarInscripcionPage';
 import QRScannerPage from './pages/QRScannerPage';
 import ScanConfirmPage from './pages/ScanConfirmPage';
 import MyProfilePage from './pages/MyProfilePage';
@@ -119,6 +120,8 @@ export default function App() {
                     {/* Payment Receipt Upload */}
                     <Route path="/subir-comprobante" element={<PaymentReceiptPage />} />
                     <Route path="/plazo-de-pago" element={<PlazoPagoPage />} />
+                    {/* Volver tras la baja por falta de pago: propone fecha y confirma que va */}
+                    <Route path="/reactivar-inscripcion" element={<ReactivarInscripcionPage />} />
                     {/* Cancel Registration */}
                     <Route path="/cancelar-registro" element={<CancelRegistrationPage />} />
                     {/* Volunteer Registration routes */}

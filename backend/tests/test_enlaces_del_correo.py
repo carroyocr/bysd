@@ -20,11 +20,12 @@ from services.template_email_service import BASE_URL, build_athlete_data, render
 TOKEN = "un-token-cualquiera"
 
 
-def test_los_tres_enlaces_salen_del_token():
+def test_los_cuatro_enlaces_salen_del_token():
     enlaces = _enlaces_del_destinatario(TOKEN)
     assert enlaces["athlete_plazo_link"] == f"{BASE_URL}/plazo-de-pago?token={TOKEN}"
     assert enlaces["athlete_cancel_link"] == f"{BASE_URL}/cancelar-registro?token={TOKEN}"
     assert enlaces["athlete_edit_link"] == f"{BASE_URL}/inscripcion/editar/{TOKEN}"
+    assert enlaces["athlete_reactivar_link"] == f"{BASE_URL}/reactivar-inscripcion?token={TOKEN}"
 
 
 def test_sin_token_los_enlaces_van_vacios_y_no_a_medias():
@@ -40,7 +41,7 @@ def test_el_compositor_y_los_correos_automaticos_dan_la_misma_direccion():
     del_compositor = _template_recipient_data({}, {"email": "a@b.c", "edit_token": TOKEN})
     del_automatico = build_athlete_data({"nombre": "Ana", "edit_token": TOKEN})
 
-    for campo in ("athlete_plazo_link", "athlete_cancel_link"):
+    for campo in ("athlete_plazo_link", "athlete_cancel_link", "athlete_reactivar_link"):
         assert del_compositor[campo] == del_automatico[campo]
 
 

@@ -30,7 +30,7 @@ un cambio masivo que deshacer. Aqui viven las reglas; las rutas solo preguntan.
 """
 from typing import Optional
 
-from services import plazos
+from services import bajas, plazos
 
 ASEGURADO = "asegurado"
 EN_REVISION = "en_revision"
@@ -103,7 +103,7 @@ def contar(registros, limite: int) -> dict:
     limite = int(limite or 0)
     asegurados = revision = por_confirmar = compromisos = 0
     for r in registros:
-        if r.get("status") == "cancelled":
+        if bajas.inactiva(r):
             continue
         if asegurado(r):
             asegurados += 1
@@ -135,14 +135,16 @@ async def resumen(db, race_code: str, carrera: Optional[dict] = None) -> dict:
         )
     limite = (carrera or {}).get("max_participants") or LIMITE_POR_DEFECTO
     registros = await db["registrations"].find(
-        {"race_code": race_code, "status": {"$ne": "cancelled"}}, CAMPOS
+        {"race_code": race_code, **bajas.ACTIVA}, CAMPOS
     ).to_list(5000)
     return contar(registros, limite)
 
 
 def situacion(registro: dict, cupos: dict) -> str:
     """Como esta el cupo de esta inscripcion, dado el estado de la carrera."""
-    if registro.get("status") == "cancelled":
+    # Una baja (`services/bajas.py`) cuenta como una cancelacion: no ocupa
+    # cupo ni se le dice nada de el.
+    if bajas.inactiva(registro):
         return CANCELADO
     if asegurado(registro):
         return ASEGURADO

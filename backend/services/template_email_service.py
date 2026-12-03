@@ -370,6 +370,7 @@ def build_athlete_data(athlete: Dict, edit_token: str = None) -> Dict[str, str]:
         # se envia con las plantillas de siempre.
         "athlete_plazo_link": f"{BASE_URL}/plazo-de-pago?token={token_propio}" if token_propio else "",
         "athlete_cancel_link": f"{BASE_URL}/cancelar-registro?token={token_propio}" if token_propio else "",
+        "athlete_reactivar_link": f"{BASE_URL}/reactivar-inscripcion?token={token_propio}" if token_propio else "",
     }
 
 

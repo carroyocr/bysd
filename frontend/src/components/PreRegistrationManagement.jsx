@@ -9,7 +9,7 @@ import {
   Hash, Shirt, Phone, Mail, Calendar, MapPin, Heart, Flag,
   ChevronDown, ChevronUp, AlertCircle, CheckCircle, Download,
   Send, Loader2, CreditCard, FileImage, Award, TrendingUp, ArrowUpDown,
-  QrCode, ArrowUpCircle, Ticket, Wallet, Handshake
+  QrCode, ArrowUpCircle, Ticket, Wallet, Handshake, RotateCcw
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAdminRace } from '../contexts/AdminRaceContext';
@@ -774,6 +774,127 @@ export default function PreRegistrationManagement() {
     }
   };
 
+  // La baja de quien no formalizó el pago. No borra la inscripción: la marca
+  // (`services/bajas.py`) y le manda el correo con el enlace para pedir volver.
+  // `bajaTarget` es un registro (baja suelta) o 'bloque' (todos los candidatos).
+  const [bajaTarget, setBajaTarget] = useState(null);
+  const [candidatosBaja, setCandidatosBaja] = useState([]);
+  const [bajaForm, setBajaForm] = useState({ motivo: '', avisar: true });
+  const [guardandoBaja, setGuardandoBaja] = useState(false);
+
+  const abrirBaja = (reg) => {
+    setBajaTarget(reg);
+    setBajaForm({ motivo: '', avisar: true });
+  };
+
+  const abrirBajaEnBloque = async () => {
+    setGuardandoBaja(true);
+    try {
+      const res = await adminFetch(`${API_URL}/api/registration/admin/bajas/candidatos?race_code=${raceCode}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'No se pudo cargar la lista');
+      setCandidatosBaja(data.candidatos || []);
+      setBajaForm({ motivo: '', avisar: true });
+      setBajaTarget('bloque');
+    } catch (error) {
+      toast.error(error.message || 'Error de conexión');
+    } finally {
+      setGuardandoBaja(false);
+    }
+  };
+
+  const confirmarBaja = async () => {
+    setGuardandoBaja(true);
+    try {
+      const url = bajaTarget === 'bloque'
+        ? `${API_URL}/api/registration/admin/bajas/en-bloque?race_code=${raceCode}`
+        : `${API_URL}/api/registration/admin/baja/${encodeURIComponent(bajaTarget.email)}?race_code=${raceCode}`;
+      const response = await adminFetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ motivo: bajaForm.motivo.trim(), avisar: bajaForm.avisar }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok) {
+        toast.success(
+          bajaTarget === 'bloque'
+            ? `${data.dados_de_baja} inscripciones dadas de baja · ${data.correos_enviados} correos enviados`
+            : data.message
+        );
+        setBajaTarget(null);
+        loadData();
+      } else {
+        toast.error(data.detail || 'Error al dar de baja');
+      }
+    } catch (error) {
+      console.error('Error dando de baja:', error);
+      toast.error('Error de conexión');
+    } finally {
+      setGuardandoBaja(false);
+    }
+  };
+
+  // Devolver una baja a como estaba, sin compromiso: el cupo vuelve a
+  // depender del pago.
+  const reactivarInscripcion = async (reg) => {
+    if (!window.confirm(`¿Reactivar la inscripción de ${reg.nombre} ${reg.apellidos}? Vuelve a como estaba antes de la baja, sin compromiso de pago.`)) return;
+    try {
+      const response = await adminFetch(
+        `${API_URL}/api/registration/admin/baja/${encodeURIComponent(reg.email)}?race_code=${raceCode}`,
+        { method: 'DELETE' }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.detail || 'No se pudo reactivar');
+      toast.success(data.message);
+      loadData();
+    } catch (error) {
+      toast.error(error.message || 'Error de conexión');
+    }
+  };
+
+  // La solicitud de volver del atleta. Aprobarla reactiva la inscripción con
+  // el compromiso de pago tomado (asegura cupo: no se aprueba por encima del
+  // límite); rechazarla deja la baja y se lo dice.
+  const revisarSolicitudDeVolver = async (email, aprobado) => {
+    let motivo = '';
+    if (!aprobado) {
+      motivo = window.prompt('¿Por qué no se aprueba? (se lo decimos al atleta)') || '';
+      if (!motivo.trim()) return;
+    }
+    try {
+      const res = await adminFetch(
+        `${API_URL}/api/registration/admin/baja/${encodeURIComponent(email)}/solicitud`
+        + `?race_code=${raceCode}&aprobado=${aprobado}`
+        + (motivo ? `&motivo=${encodeURIComponent(motivo)}` : ''),
+        { method: 'PUT' }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'No se pudo revisar la solicitud');
+      toast.success(aprobado ? 'Inscripción reactivada con el compromiso de pago' : 'Solicitud rechazada');
+      loadData();
+    } catch (err) {
+      toast.error(err.message || 'Error de conexión');
+    }
+  };
+
+  const solicitudesDeVolver = useMemo(
+    () => registrations.filter((reg) => reg.status === 'baja' && reg.baja?.solicitud?.estado === 'pendiente'),
+    [registrations]
+  );
+
+  // A quien le tocaría la baja hoy: lo mismo que el filtro «Cupo por
+  // confirmar» de Enviar Correos. Solo para enseñar la cuenta en el botón;
+  // la lista de verdad la da el backend al abrir el modal.
+  const sinPagoNiAcuerdo = useMemo(
+    () => registrations.filter((reg) =>
+      !['baja', 'cancelled'].includes(reg.status)
+      && reg.estado_pago === 'pendiente'
+      && reg.payment_receipt?.status !== 'pending_review'
+      && reg.plazo_pago?.estado !== 'pendiente'
+    ).length,
+    [registrations]
+  );
+
   const assignNextBib = () => {
     setEditForm(prev => ({ ...prev, bib: nextBib }));
   };
@@ -877,6 +998,7 @@ export default function PreRegistrationManagement() {
       confirmed: { label: 'Confirmado', variant: 'default', className: 'bg-green-500' },
       active: { label: 'Activo', variant: 'default', className: 'bg-emerald-500' },
       waitlist: { label: 'Lista de Espera', variant: 'outline', className: 'border-amber-500 text-amber-600' },
+      baja: { label: 'Dado de baja', variant: 'outline', className: 'border-gray-400 text-gray-500 line-through decoration-gray-400' },
       retired: { label: 'Retirado', variant: 'outline', className: 'border-red-500 text-red-600' },
       dns: { label: 'DNS', variant: 'outline', className: 'border-gray-500 text-gray-600' },
       winner: { label: 'Ganador', variant: 'default', className: 'bg-yellow-500' }
@@ -1096,6 +1218,74 @@ export default function PreRegistrationManagement() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Solicitudes para volver tras la baja */}
+      {solicitudesDeVolver.length > 0 && (
+        <Card className="border-gray-300">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <RotateCcw className="w-5 h-5 text-gray-600" />
+              Solicitudes para volver ({solicitudesDeVolver.length})
+            </CardTitle>
+            <CardDescription>
+              Dados de baja por falta de pago que confirman que van y proponen fecha de pago.
+              Aprobar reactiva la inscripción con el compromiso de pago tomado.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-4">
+              {solicitudesDeVolver.map((reg) => (
+                <div key={reg.email} className="border rounded-lg p-4 bg-white" data-testid={`solicitud-volver-${reg.email}`}>
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div className="flex-1">
+                      <p className="font-semibold">
+                        {reg.nombre} {reg.apellidos}
+                        {reg.bib && <span className="ml-2 text-muted-foreground">#{reg.bib}</span>}
+                      </p>
+                      <p className="text-sm text-muted-foreground">{reg.email}</p>
+                      <div className="flex flex-wrap gap-2 mt-2 text-sm">
+                        <Badge className="bg-sky-700">
+                          <Handshake className="w-3 h-3 mr-1" />
+                          Paga el {reg.baja.solicitud.fecha_pago
+                            ? new Date(`${reg.baja.solicitud.fecha_pago}T12:00:00`).toLocaleDateString('es-DO')
+                            : '—'}
+                        </Badge>
+                        {reg.baja.solicitud.solicitada_at && (
+                          <Badge variant="outline">
+                            Pedido el {new Date(reg.baja.solicitud.solicitada_at).toLocaleDateString('es-DO')}
+                          </Badge>
+                        )}
+                      </div>
+                      {reg.baja.solicitud.mensaje && (
+                        <p className="text-sm text-muted-foreground mt-2 italic">«{reg.baja.solicitud.mensaje}»</p>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <Button
+                        size="sm"
+                        className="bg-green-500 hover:bg-green-600"
+                        onClick={() => revisarSolicitudDeVolver(reg.email, true)}
+                      >
+                        <CheckCircle className="w-4 h-4 mr-1" />
+                        Aprobar
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="border-red-300 text-red-600 hover:bg-red-50"
+                        onClick={() => revisarSolicitudDeVolver(reg.email, false)}
+                      >
+                        <X className="w-4 h-4 mr-1" />
+                        Rechazar
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Solicitudes de plazo */}
       {plazos.length > 0 && (
@@ -1378,6 +1568,18 @@ export default function PreRegistrationManagement() {
                 <Download className="w-4 h-4 mr-2" />
                 Exportar CSV
               </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={abrirBajaEnBloque}
+                disabled={guardandoBaja || sinPagoNiAcuerdo === 0}
+                className="border-gray-400 text-gray-700 hover:bg-gray-50"
+                title="Dar de baja a todos los inscritos sin pago, sin abono y sin compromiso, y mandarles el correo con el enlace para volver"
+                data-testid="baja-en-bloque-btn"
+              >
+                <UserX className="w-4 h-4 mr-2" />
+                Dar de baja sin pago ({sinPagoNiAcuerdo})
+              </Button>
               <Button 
                 variant="outline" 
                 size="sm" 
@@ -1422,6 +1624,7 @@ export default function PreRegistrationManagement() {
               <option value="confirmed">Confirmado</option>
               <option value="active">Activo</option>
               <option value="waitlist">Lista de Espera</option>
+              <option value="baja">Dado de baja</option>
             </select>
             <select
               value={filterPago}
@@ -1667,7 +1870,30 @@ export default function PreRegistrationManagement() {
                                 <Wallet className="w-4 h-4" />
                               </Button>
                             )}
-                            {(reg.estado_pago === 'pendiente' || reg.estado_pago === 'compromiso') && (
+                            {reg.status === 'baja' ? (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => reactivarInscripcion(reg)}
+                                className="h-8 text-gray-600 hover:text-gray-800 hover:bg-gray-100"
+                                title="Reactivar la inscripción (vuelve a como estaba, sin compromiso)"
+                                data-testid={`reactivar-btn-${reg.email}`}
+                              >
+                                <RotateCcw className="w-4 h-4" />
+                              </Button>
+                            ) : reg.estado_pago === 'pendiente' && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => abrirBaja(reg)}
+                                className="h-8 text-gray-500 hover:text-gray-700 hover:bg-gray-100"
+                                title="Dar de baja por falta de pago (no borra la inscripción; le llega el correo para volver)"
+                                data-testid={`baja-btn-${reg.email}`}
+                              >
+                                <UserX className="w-4 h-4" />
+                              </Button>
+                            )}
+                            {reg.status !== 'baja' && (reg.estado_pago === 'pendiente' || reg.estado_pago === 'compromiso') && (
                               <Button
                                 size="sm"
                                 variant="ghost"
@@ -1906,6 +2132,38 @@ export default function PreRegistrationManagement() {
                               </p>
                             </div>
                           )}
+                          {reg.baja && (
+                            <div className="mt-4 p-3 bg-gray-50 border border-gray-200 rounded" data-testid={`baja-bloque-${reg.email}`}>
+                              <h4 className="font-semibold text-sm mb-1 flex items-center gap-2 text-gray-800">
+                                <UserX className="w-4 h-4" /> Baja por falta de pago
+                                {reg.status !== 'baja' && (
+                                  <span className="text-xs font-normal text-gray-600">· reactivada</span>
+                                )}
+                              </h4>
+                              {reg.baja.motivo && <p className="text-sm text-gray-700">{reg.baja.motivo}</p>}
+                              <p className="text-xs text-gray-600 mt-1">
+                                Dada por {reg.baja.por || 'el panel'}
+                                {reg.baja.at ? ` el ${new Date(reg.baja.at).toLocaleDateString('es-DO')}` : ''}
+                                {reg.baja.correo_enviado_at ? ' · correo enviado' : ' · sin correo'}
+                                {reg.baja.reactivada_at
+                                  ? ` · reactivada por ${reg.baja.reactivada_por || 'el panel'} el ${new Date(reg.baja.reactivada_at).toLocaleDateString('es-DO')}`
+                                  : ''}
+                              </p>
+                              {reg.baja.solicitud && (
+                                <p className="text-xs text-gray-700 mt-2">
+                                  Pidió volver
+                                  {reg.baja.solicitud.fecha_pago
+                                    ? ` y propuso pagar el ${new Date(`${reg.baja.solicitud.fecha_pago}T12:00:00`).toLocaleDateString('es-DO')}`
+                                    : ''}
+                                  {' · '}
+                                  {reg.baja.solicitud.estado === 'pendiente' ? 'pendiente de revisar'
+                                    : reg.baja.solicitud.estado === 'aprobada' ? 'aprobada'
+                                    : `no aprobada${reg.baja.solicitud.motivo_rechazo ? `: ${reg.baja.solicitud.motivo_rechazo}` : ''}`}
+                                  {reg.baja.solicitud.mensaje ? ` · «${reg.baja.solicitud.mensaje}»` : ''}
+                                </p>
+                              )}
+                            </div>
+                          )}
                           {reg.compromiso_pago && (
                             <div className="mt-4 p-3 bg-sky-50 border border-sky-200 rounded" data-testid={`compromiso-bloque-${reg.email}`}>
                               <h4 className="font-semibold text-sm mb-1 flex items-center gap-2 text-sky-800">
@@ -2017,6 +2275,82 @@ export default function PreRegistrationManagement() {
                   {guardandoCortesia ? 'Guardando...' : 'Marcar y notificar'}
                 </Button>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Baja por falta de pago (suelta o en bloque) */}
+      {bajaTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" data-testid="baja-modal">
+          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 border-b">
+              <h3 className="font-semibold text-lg flex items-center gap-2">
+                <UserX className="w-5 h-5 text-gray-700" />
+                {bajaTarget === 'bloque' ? 'Dar de baja a los inscritos sin pago' : 'Dar de baja por falta de pago'}
+              </h3>
+              <p className="text-sm text-muted-foreground mt-1">
+                {bajaTarget === 'bloque'
+                  ? `${candidatosBaja.length} inscripciones sin pago, sin abono, sin comprobante en revisión y sin compromiso de pago`
+                  : `${bajaTarget.nombre} ${bajaTarget.apellidos} — ${bajaTarget.email}`}
+              </p>
+            </div>
+            <div className="px-6 py-4 space-y-3 overflow-y-auto">
+              {bajaTarget === 'bloque' && (
+                <div className="max-h-48 overflow-y-auto border rounded text-sm divide-y" data-testid="baja-candidatos">
+                  {candidatosBaja.length === 0 && (
+                    <p className="p-3 text-muted-foreground">Nadie cumple el criterio ahora mismo.</p>
+                  )}
+                  {candidatosBaja.map((c) => (
+                    <div key={c.email} className="px-3 py-1.5 flex justify-between gap-2">
+                      <span>{c.nombre} {c.apellidos}{c.status === 'waitlist' ? ' · lista de espera' : ''}</span>
+                      <span className="text-muted-foreground truncate">{c.email}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="space-y-1">
+                <Label htmlFor="baja-motivo" className="text-sm">Motivo (solo para el panel, opcional)</Label>
+                <Input
+                  id="baja-motivo"
+                  value={bajaForm.motivo}
+                  onChange={(e) => setBajaForm(prev => ({ ...prev, motivo: e.target.value }))}
+                  placeholder="Ej: sin pago al 3 de diciembre"
+                  data-testid="baja-motivo-input"
+                />
+              </div>
+              <label className="flex items-start gap-2 text-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bajaForm.avisar}
+                  onChange={(e) => setBajaForm(prev => ({ ...prev, avisar: e.target.checked }))}
+                  className="mt-1"
+                  data-testid="baja-avisar"
+                />
+                <span>
+                  Mandar el correo «Baja por falta de pago», con el enlace para solicitar volver
+                  proponiendo la fecha de pago.
+                </span>
+              </label>
+              <div className="text-xs text-muted-foreground bg-muted/40 rounded p-3">
+                La inscripción no se borra: queda marcada como dada de baja y deja de contar para
+                el cupo y la lista pública. Si el atleta pide volver, su solicitud aparece arriba
+                para aprobarla; también se puede reactivar desde la fila.
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setBajaTarget(null)}>Cancelar</Button>
+              <Button
+                variant="outline"
+                className="text-red-600 border-red-300 hover:bg-red-50"
+                onClick={confirmarBaja}
+                disabled={guardandoBaja || (bajaTarget === 'bloque' && candidatosBaja.length === 0)}
+                data-testid="baja-confirm"
+              >
+                {guardandoBaja ? 'Dando de baja...' : bajaTarget === 'bloque'
+                  ? `Dar de baja a ${candidatosBaja.length}`
+                  : 'Dar de baja'}
+              </Button>
             </div>
           </div>
         </div>
