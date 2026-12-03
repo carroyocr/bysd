@@ -567,7 +567,7 @@ async def borrar_cuenta(payload: dict = Depends(require_cuenta)):
             vinculos.append({"athlete_id": atleta_id})
 
         inscripciones = await db.registrations.find(
-            {"$or": vinculos, "status": {"$ne": "cancelled"}},
+            {"$or": vinculos, "status": {"$nin": ["cancelled", "baja"]}},
             {"race_code": 1},
         ).to_list(500)
 

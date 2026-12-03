@@ -42,6 +42,8 @@ function fechaDia(iso) {
 }
 
 const pesos = (n) => `RD$ ${Number(n || 0).toLocaleString('es-DO')}`;
+// La pagina de volver tras la baja vive en la web y va por token: se abre fuera.
+const SITIO_WEB = 'https://www.backyardultrasantodomingo.com';
 
 const SEXOS = ['Masculino', 'Femenino'];
 const SANGRES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
@@ -1597,6 +1599,9 @@ export default function PerfilScreen() {
           ) : (
             myRaces.map((race) => {
               const enEspera = race.status === 'waitlist';
+              // Dada de baja por falta de pago: se le dice y se le manda a
+              // pedir volver desde la web (la pagina va por token).
+              const deBaja = race.status === 'baja';
               const receiptPending = race.payment_receipt_status === 'pending';
               // Desde la lista de espera no se paga: aún no hay cupo, y cobrar
               // antes obliga a devolver el dinero. Y con un comprobante ya
@@ -1615,7 +1620,9 @@ export default function PerfilScreen() {
               const puedeCancelar = !race.payment_receipt_status &&
                 race.payment_status !== 'paid' &&
                 ['registered', 'waitlist'].includes(race.status);
-              const badge = enEspera
+              const badge = deBaja
+                ? { cls: 'bg-gray-500/15 text-gray-500', label: 'Dada de baja' }
+                : enEspera
                 ? { cls: 'bg-orange-500/15 text-[#E77622]', label: 'Lista de espera' }
                 : race.payment_status === 'paid'
                   ? { cls: 'bg-green-500/15 text-green-500', label: 'Pagado' }
@@ -1634,7 +1641,22 @@ export default function PerfilScreen() {
                       {badge.label}
                     </span>
                   </div>
-                  {race.bib && !enEspera && <p className={`text-xs mt-1 ${T.muted}`}>BIB #{race.bib}</p>}
+                  {race.bib && !enEspera && !deBaja && <p className={`text-xs mt-1 ${T.muted}`}>BIB #{race.bib}</p>}
+                  {deBaja && (
+                    <div className="mt-2 rounded-xl px-3 py-2.5 bg-gray-500/10 border border-gray-500/30">
+                      <p className="text-xs leading-relaxed">{race.baja?.mensaje}</p>
+                      {race.baja?.solicitud_estado === 'pendiente' ? (
+                        <p className={`text-xs leading-relaxed mt-1.5 ${T.muted}`}>Tu solicitud para volver está en revisión.</p>
+                      ) : race.edit_token && (
+                        <button
+                          onClick={() => openExternal(`${SITIO_WEB}/reactivar-inscripcion?token=${race.edit_token}`)}
+                          className="inline-block text-xs font-bold mt-2 underline"
+                        >
+                          Quiero seguir: me comprometo a participar
+                        </button>
+                      )}
+                    </div>
+                  )}
                   {enEspera && (
                     <p className={`text-xs mt-1.5 leading-relaxed ${T.muted}`}>
                       {race.cupo?.mensaje

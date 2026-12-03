@@ -8,7 +8,7 @@ import os
 import secrets
 import hashlib
 
-from services import cupos, plazos, rate_limit
+from services import bajas, cupos, plazos, rate_limit
 from services.auth import require_permission
 
 router = APIRouter(prefix="/api/registration", tags=["registration"])
@@ -768,7 +768,7 @@ async def public_participants(race_code: str):
     max_capacity = estado_cupos["limite"]
 
     todos = await registrations_collection.find(
-        {"race_code": race_code, "status": {"$ne": "cancelled"}},
+        {"race_code": race_code, **bajas.ACTIVA},
         {"_id": 0, "bib": 1, "nombre": 1, "apellidos": 1, "sexo": 1, "created_at": 1, **cupos.CAMPOS}
     ).to_list(2000)
 
@@ -2414,6 +2414,11 @@ async def marcar_compromiso_de_pago(
         raise HTTPException(status_code=404, detail="Registro no encontrado")
     if registration.get("status") == "cancelled":
         raise HTTPException(status_code=400, detail="Esta inscripción está cancelada")
+    if bajas.de_baja(registration):
+        raise HTTPException(
+            status_code=400,
+            detail="Esta inscripción está dada de baja: reactívala primero (o aprueba su solicitud de volver)."
+        )
     if registration.get("compromiso_pago"):
         raise HTTPException(status_code=400, detail="Esta inscripción ya tiene el compromiso tomado")
     if cupos.asegurado(registration):
@@ -2477,6 +2482,296 @@ async def quitar_compromiso_de_pago(email: str, race_code: str):
     )
     return {"message": "Se retiró el compromiso. El cupo vuelve a depender del pago."}
 
+
+
+# ==================== BAJA DE QUIEN NO FORMALIZO EL PAGO ====================
+#
+# A menos de dos meses de la carrera, a quien no ha pagado, ni abonado, ni
+# tiene el compromiso tomado se le da de baja. La inscripcion no se borra: se
+# marca (`services/bajas.py`) para que, si va a ir, pueda pedir volver desde
+# una pagina por token proponiendo para cuando paga. La solicitud la revisa la
+# organizacion; al aprobarla, la inscripcion vuelve con el compromiso de pago.
+
+
+class BajaRequest(BaseModel):
+    """Lo que decide la organizacion al dar de baja."""
+    motivo: Optional[str] = None
+    avisar: bool = True  # mandar el correo de la baja, con el enlace para volver
+
+
+class SolicitudReactivacion(BaseModel):
+    """Lo que manda el atleta para pedir volver."""
+    fecha_pago: str
+    mensaje: Optional[str] = None
+    confirma_participacion: bool = False
+
+
+async def _correo_al_atleta(template_id: str, registro: dict, extra: Optional[dict] = None) -> bool:
+    """Manda una plantilla al atleta con sus datos y los de su carrera. Un
+    fallo del correo no tumba la operacion que lo dispara."""
+    try:
+        from services.template_email_service import (
+            send_email_with_template, build_race_data, build_athlete_data
+        )
+
+        carrera = await db["race_configurations"].find_one({"code": registro.get("race_code")})
+        return bool(await send_email_with_template(
+            db=db,
+            template_id=template_id,
+            to_email=registro.get("email"),
+            data={**build_race_data(carrera), **build_athlete_data(registro), **(extra or {})},
+        ))
+    except Exception as e:
+        print(f"Error enviando {template_id} a {registro.get('email')}: {e}")
+        return False
+
+
+def _solicitud_legible(registro: dict) -> dict:
+    """La solicitud de volver con las fechas como texto, para el panel."""
+    solicitud = dict(((registro.get("baja") or {}).get("solicitud")) or {})
+    for campo in ("solicitada_at", "revisada_at"):
+        if hasattr(solicitud.get(campo), "isoformat"):
+            solicitud[campo] = solicitud[campo].isoformat()
+    return solicitud
+
+
+@admin_router.get("/bajas/candidatos")
+async def candidatos_a_la_baja(race_code: str):
+    """A quien le tocaria la baja hoy: inscrito, sin pago, sin abono, sin
+    comprobante en revision y sin compromiso. Para que el panel lo ensene
+    antes de confirmar."""
+    registros = await registrations_collection.find(
+        bajas.filtro_sin_pago_ni_acuerdo(race_code),
+        {"_id": 0, "nombre": 1, "apellidos": 1, "email": 1, "bib": 1, "status": 1, "created_at": 1},
+    ).to_list(2000)
+    registros.sort(key=lambda r: r.get("created_at") or datetime.min.replace(tzinfo=timezone.utc))
+    for r in registros:
+        if hasattr(r.get("created_at"), "isoformat"):
+            r["created_at"] = r["created_at"].isoformat()
+    return {"race_code": race_code, "total": len(registros), "candidatos": registros}
+
+
+async def _dar_de_baja(registro: dict, datos: BajaRequest, usuario: dict) -> bool:
+    """Marca la baja y, si se pide, manda el correo. Devuelve si el correo salio."""
+    await registrations_collection.update_one(
+        {"_id": registro["_id"]},
+        {"$set": bajas.marca_de_baja(registro, usuario.get("username", ""), datos.motivo)},
+    )
+    if not datos.avisar:
+        return False
+    enviado = await _correo_al_atleta("baja_inscripcion", registro)
+    if enviado:
+        await registrations_collection.update_one(
+            {"_id": registro["_id"]},
+            {"$set": {"baja.correo_enviado_at": datetime.now(timezone.utc)}},
+        )
+    return enviado
+
+
+@admin_router.post("/bajas/en-bloque")
+async def dar_de_baja_en_bloque(
+    race_code: str,
+    datos: BajaRequest,
+    usuario: dict = Depends(require_permission("athletes")),
+):
+    """Da de baja a todos los candidatos de la carrera y les manda el correo.
+
+    Se vuelve a calcular quien entra en el momento de ejecutar, no se recibe
+    una lista: entre que el panel la enseno y se confirmo pudo entrar un pago.
+    """
+    registros = await registrations_collection.find(
+        bajas.filtro_sin_pago_ni_acuerdo(race_code)
+    ).to_list(2000)
+    if not registros:
+        raise HTTPException(status_code=400, detail="No hay inscripciones sin pago ni acuerdo que dar de baja")
+
+    dados_de_baja, con_correo = 0, 0
+    for registro in registros:
+        if bajas.puede_darse_de_baja(registro):
+            continue
+        if await _dar_de_baja(registro, datos, usuario):
+            con_correo += 1
+        dados_de_baja += 1
+
+    return {
+        "message": f"Se dieron de baja {dados_de_baja} inscripciones",
+        "dados_de_baja": dados_de_baja,
+        "correos_enviados": con_correo,
+    }
+
+
+@admin_router.post("/baja/{email}")
+async def dar_de_baja(
+    email: str,
+    race_code: str,
+    datos: BajaRequest,
+    usuario: dict = Depends(require_permission("athletes")),
+):
+    """Da de baja una inscripcion suelta, con las mismas reglas que el bloque."""
+    registro = await registrations_collection.find_one({"email": email.lower(), "race_code": race_code})
+    if not registro:
+        raise HTTPException(status_code=404, detail="Registro no encontrado")
+    impedimento = bajas.puede_darse_de_baja(registro)
+    if impedimento:
+        raise HTTPException(status_code=400, detail=impedimento)
+
+    enviado = await _dar_de_baja(registro, datos, usuario)
+    return {
+        "message": "Inscripción dada de baja" + (" y correo enviado" if enviado else ""),
+        "correo_enviado": enviado,
+    }
+
+
+@admin_router.delete("/baja/{email}")
+async def reactivar_inscripcion(
+    email: str,
+    race_code: str,
+    usuario: dict = Depends(require_permission("athletes")),
+):
+    """Devuelve una inscripcion dada de baja a como estaba, sin compromiso: el
+    cupo vuelve a depender del pago, como antes de la baja."""
+    registro = await registrations_collection.find_one({"email": email.lower(), "race_code": race_code})
+    if not registro:
+        raise HTTPException(status_code=404, detail="Registro no encontrado")
+    impedimento = bajas.puede_reactivar(registro)
+    if impedimento:
+        raise HTTPException(status_code=400, detail=impedimento)
+
+    await registrations_collection.update_one(
+        {"_id": registro["_id"]},
+        {"$set": bajas.reactivacion(registro, usuario.get("username", ""))},
+    )
+    return {"message": "Inscripción reactivada. El cupo vuelve a depender del pago."}
+
+
+@admin_router.put("/baja/{email}/solicitud")
+async def revisar_solicitud_de_volver(
+    email: str,
+    race_code: str,
+    aprobado: bool,
+    motivo: Optional[str] = None,
+    usuario: dict = Depends(require_permission("athletes")),
+):
+    """Aprueba o rechaza la solicitud de volver de un atleta dado de baja.
+
+    Aprobar reactiva la inscripcion y le toma el compromiso de pago con la
+    fecha que propuso: eso asegura el cupo, asi que no se aprueba por encima
+    del limite. Rechazar deja la baja como estaba y se lo dice.
+    """
+    registro = await registrations_collection.find_one({"email": email.lower(), "race_code": race_code})
+    if not registro:
+        raise HTTPException(status_code=404, detail="Registro no encontrado")
+    solicitud = (registro.get("baja") or {}).get("solicitud") or {}
+    if not solicitud or solicitud.get("estado") != bajas.PENDIENTE:
+        raise HTTPException(status_code=400, detail="Ese atleta no tiene una solicitud de volver pendiente")
+    if not bajas.de_baja(registro):
+        raise HTTPException(status_code=400, detail="Esta inscripción ya no está dada de baja")
+
+    ahora = datetime.now(timezone.utc)
+    cambios = {
+        "baja.solicitud.estado": bajas.APROBADA if aprobado else bajas.RECHAZADA,
+        "baja.solicitud.revisada_at": ahora,
+        "baja.solicitud.revisada_por": usuario.get("username", ""),
+        "baja.solicitud.motivo_rechazo": "" if aprobado else (motivo or "").strip(),
+        "updated_at": ahora,
+    }
+    if aprobado:
+        sin_cupo = cupos.impedimento_para_asegurar(registro, await cupos.resumen(db, race_code))
+        if sin_cupo:
+            raise HTTPException(status_code=409, detail=sin_cupo)
+        cambios.update(bajas.reactivacion(registro, usuario.get("username", ""), ahora, con_compromiso=True))
+
+    await registrations_collection.update_one({"_id": registro["_id"]}, {"$set": cambios})
+
+    await _correo_al_atleta(
+        "reactivacion_aprobada" if aprobado else "reactivacion_rechazada",
+        registro,
+        {
+            "reactivacion_fecha": solicitud.get("fecha_pago") or "",
+            "reactivacion_motivo": (motivo or "").strip(),
+        },
+    )
+    if aprobado:
+        import asyncio as _asyncio
+        from routes.push import avisar_atleta
+        _asyncio.create_task(avisar_atleta(
+            db, email.lower(),
+            "Tu inscripción vuelve a estar activa",
+            "Aprobamos tu solicitud: tu cupo queda asegurado por tu compromiso de pago.",
+            {"tipo": "reactivacion"},
+        ))
+
+    return {"success": True, "estado": cambios["baja.solicitud.estado"]}
+
+
+@router.get("/reactivar/{token}")
+async def ver_reactivacion(token: str):
+    """Lo que necesita la pagina de volver: la carrera, si se puede pedir y
+    como va la solicitud si ya la mando."""
+    registro = await registrations_collection.find_one(
+        {"edit_token": token},
+        {"_id": 0, "nombre": 1, "apellidos": 1, "email": 1, "race_code": 1, "status": 1,
+         "payment_status": 1, "payment_receipt": 1, "plazo_pago": 1, "inscripcion_cortesia": 1,
+         "compromiso_pago": 1, "baja": 1},
+    )
+    if not registro:
+        raise HTTPException(status_code=404, detail="No encontramos tu inscripción")
+
+    carrera = await db["race_configurations"].find_one(
+        {"code": registro.get("race_code")},
+        {"_id": 0, "name": 1, "date": 1, "registration_cost": 1},
+    ) or {}
+    estado_cupos = await cupos.resumen(db, registro.get("race_code"))
+    impedimento = bajas.puede_solicitar_reactivacion(registro)
+    if not impedimento and estado_cupos.get("disponibles", 0) <= 0:
+        impedimento = (
+            "Ya no quedan cupos disponibles en esta carrera, así que no podemos tomar "
+            "tu solicitud. Si se libera alguno, vuelve a intentarlo."
+        )
+    return {
+        "nombre": f"{registro.get('nombre', '')} {registro.get('apellidos', '')}".strip(),
+        "email": registro.get("email"),
+        "carrera": carrera,
+        "costo": float(carrera.get("registration_cost") or 0),
+        "hoy": bajas.hoy().isoformat(),
+        "de_baja": bajas.de_baja(registro),
+        "solicitud": _solicitud_legible(registro) or None,
+        "impedimento": impedimento,
+        "cupos_disponibles": estado_cupos.get("disponibles", 0),
+    }
+
+
+@router.post("/reactivar/{token}")
+async def solicitar_reactivacion(token: str, datos: SolicitudReactivacion):
+    """El atleta dado de baja pide volver: propone para cuando paga y confirma
+    que participa. Queda pendiente de que la organizacion lo apruebe."""
+    registro = await registrations_collection.find_one({"edit_token": token})
+    if not registro:
+        raise HTTPException(status_code=404, detail="No encontramos tu inscripción")
+
+    impedimento = bajas.puede_solicitar_reactivacion(registro)
+    if impedimento:
+        raise HTTPException(status_code=400, detail=impedimento)
+    # Volver asegura un cupo al aprobarse: sin cupos no se toma la solicitud,
+    # que seria darle esperanza a quien no va a poder entrar.
+    estado_cupos = await cupos.resumen(db, registro.get("race_code"))
+    if estado_cupos.get("disponibles", 0) <= 0:
+        raise HTTPException(
+            status_code=409,
+            detail="Ya no quedan cupos disponibles en esta carrera. Si se libera alguno, vuelve a intentarlo.",
+        )
+
+    solicitud = bajas.revisar_solicitud(datos.fecha_pago, datos.mensaje, datos.confirma_participacion)
+    await registrations_collection.update_one(
+        {"edit_token": token},
+        {"$set": {"baja.solicitud": solicitud, "updated_at": datetime.now(timezone.utc)}},
+    )
+
+    await _correo_al_atleta(
+        "reactivacion_solicitada", registro, {"reactivacion_fecha": solicitud["fecha_pago"]}
+    )
+    solicitud["solicitada_at"] = solicitud["solicitada_at"].isoformat()
+    return {"message": "Solicitud enviada", "solicitud": solicitud}
 
 # El sub-router admin se monta al final, cuando ya estan definidas sus rutas.
 router.include_router(admin_router)

@@ -342,6 +342,9 @@ def puede_solicitar(registro: dict) -> Optional[str]:
     # espera de antes puede abonar igual que los demas mientras queden.
     if registro.get("status") == "cancelled":
         return "Esta inscripción está cancelada."
+    if registro.get("status") == "baja":
+        return ("Tu inscripción quedó dada de baja. Si vas a participar, solicita "
+                "volver desde el enlace que recibiste por correo.")
     if registro.get("payment_status") == "paid":
         return "Tu inscripción ya está pagada completa."
 

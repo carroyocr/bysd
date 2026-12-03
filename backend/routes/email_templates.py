@@ -47,6 +47,11 @@ MERGE_FIELDS = {
             {"key": "{{athlete_total_km}}", "label": "Kilómetros totales", "example": "80.4"},
             {"key": "{{athlete_status}}", "label": "Estado", "example": "active"},
             {"key": "{{athlete_edit_link}}", "label": "Link de edición", "example": "https://.../editar/abc123"},
+            {"key": "{{athlete_plazo_link}}", "label": "Link para pedir plazo (abonar una parte)", "example": "https://.../plazo-de-pago?token=abc123"},
+            {"key": "{{athlete_cancel_link}}", "label": "Link para cancelar la inscripción", "example": "https://.../cancelar-registro?token=abc123"},
+            {"key": "{{athlete_reactivar_link}}", "label": "Link para solicitar volver tras la baja", "example": "https://.../reactivar-inscripcion?token=abc123"},
+            {"key": "{{reactivacion_fecha}}", "label": "Fecha de pago que propuso al pedir volver (solo en las plantillas de la baja)", "example": "2026-12-20"},
+            {"key": "{{reactivacion_motivo}}", "label": "Motivo de no aprobar la solicitud de volver (solo en esa plantilla)", "example": "Ya no quedan cupos"},
         ]
     },
     "volunteer": {
@@ -674,6 +679,104 @@ DEFAULT_TEMPLATES = [
             e.p("Puedes volver a enviarla corrigiendo lo que haga falta:"),
             e.boton("Enviar otra solicitud", "{{athlete_plazo_link}}"),
             e.nota("{{race_name}}"),
+        ),
+    },
+    {
+        "id": "baja_inscripcion",
+        "name": "Baja por falta de pago - con enlace para volver",
+        "description": (
+            "Se envía al dar de baja, desde la lista de Atletas, a quien no pagó, ni abonó, "
+            "ni tiene compromiso de pago. Lamenta la baja, explica por qué no se pudo esperar "
+            "y deja el enlace para solicitar volver proponiendo la fecha de pago"
+        ),
+        "subject": "Tu inscripción a {{race_name}} quedó dada de baja",
+        "category": "pagos",
+        "merge_sources": ["race", "athlete"],
+        "content": _correo(
+            e.h1("Lamentamos no contar contigo"),
+            e.p("Hola <strong>{{athlete_nombre_completo}}</strong>,"),
+            e.p("Te escribimos con pena. Tu inscripción a <strong>{{race_name}}</strong> seguía "
+                "sin pago, sin abono y sin un compromiso de pago acordado, y hoy la hemos dado "
+                "de baja. Nos habría encantado verte en la salida."),
+            e.p("Queremos explicarte por qué no pudimos esperar más. Estamos a menos de dos meses "
+                "del evento y en medio queda diciembre, un mes en el que, como sabes, la actividad "
+                "comercial baja mucho. Como organización tenemos que adelantar la contratación de "
+                "los servicios, sobre todo los que llevan más tiempo de preparación, como las "
+                "camisetas y las medallas, y solo podemos encargarlos para quienes sabemos que van "
+                "a estar. Mantener cupos sin confirmar nos obligaría a pagar por corredores que "
+                "quizá no lleguen, o a dejar sin camiseta o sin medalla a quien sí viene."),
+            e.separador(),
+            e.h2("¿Tienes una situación especial y sí vas a participar?"),
+            e.p("La baja no es definitiva. Si lo que te falta es tiempo, dinos para qué fecha "
+                "puedes pagar y confírmanos que vas a participar. Revisamos tu solicitud y, si la "
+                "aprobamos, tu inscripción vuelve a estar activa con el cupo guardado."),
+            e.boton("Quiero seguir: me comprometo a participar", "{{athlete_reactivar_link}}"),
+            e.p("Mientras queden cupos, puedes hacerlo cuando quieras.", apagado=True),
+            e.separador(),
+            e.h2("¿Ya no vas a participar?"),
+            e.p("No hace falta que hagas nada. Gracias por haberte inscrito, y si algún día "
+                "quieres volver, aquí vamos a estar."),
+            e.separador(),
+            e.p("Si ya pagaste y no nos has enviado el comprobante, respóndenos a este correo "
+                "con el comprobante y lo revisamos.", apagado=True),
+            e.nota(_PIE_CARRERA),
+        ),
+    },
+    {
+        "id": "reactivacion_solicitada",
+        "name": "Volver tras la baja - solicitud recibida",
+        "description": "Se envía cuando el atleta dado de baja pide volver y propone su fecha de pago",
+        "subject": "Recibimos tu solicitud - {{race_name}}",
+        "category": "pagos",
+        "merge_sources": ["race", "athlete"],
+        "content": _correo(
+            e.h1("Solicitud recibida"),
+            e.p("Hola <strong>{{athlete_nombre_completo}}</strong>,"),
+            e.p("Recibimos tu solicitud para volver a <strong>{{race_name}}</strong> y tu "
+                "compromiso de participar. La revisamos y te confirmamos por este mismo medio."),
+            e.linea("Fecha en la que propones pagar", "{{reactivacion_fecha}}"),
+            e.separador(),
+            e.p("Tu inscripción vuelve a estar activa en cuanto la aprobemos.", apagado=True),
+            e.nota(_PIE_CARRERA),
+        ),
+    },
+    {
+        "id": "reactivacion_aprobada",
+        "name": "Volver tras la baja - aprobada",
+        "description": "Se envía cuando la organización aprueba la solicitud de volver: la inscripción vuelve con el compromiso de pago",
+        "subject": "Tu inscripción vuelve a estar activa - {{race_name}}",
+        "category": "pagos",
+        "merge_sources": ["race", "athlete"],
+        "content": _correo(
+            e.h1("Cuenta con tu cupo"),
+            e.p("Hola <strong>{{athlete_nombre_completo}}</strong>,"),
+            e.p("Aprobamos tu solicitud: tu inscripción a <strong>{{race_name}}</strong> vuelve a "
+                "estar activa y tu cupo queda asegurado por tu compromiso de pago."),
+            e.linea("Te comprometiste a pagar el", "{{reactivacion_fecha}}"),
+            e.separador(),
+            e.p("Cuando hagas la transferencia, sube el comprobante desde tu perfil y con eso "
+                "cerramos. Gracias por decírnoslo: nos vemos en la salida."),
+            e.boton("Ir a mi perfil", "{{frontend_url}}/mi-perfil"),
+            e.nota(_PIE_CARRERA),
+        ),
+    },
+    {
+        "id": "reactivacion_rechazada",
+        "name": "Volver tras la baja - no aprobada",
+        "description": "Se envía cuando la organización no aprueba la solicitud de volver",
+        "subject": "Sobre tu solicitud - {{race_name}}",
+        "category": "pagos",
+        "merge_sources": ["race", "athlete"],
+        "content": _correo(
+            e.h1("No pudimos aprobar tu solicitud"),
+            e.p("Hola <strong>{{athlete_nombre_completo}}</strong>,"),
+            e.p("Revisamos tu solicitud para volver a <strong>{{race_name}}</strong> y no "
+                "pudimos aprobarla."),
+            e.linea("Motivo", "{{reactivacion_motivo}}"),
+            e.separador(),
+            e.p("Si crees que hay algo que no tuvimos en cuenta, respóndenos a este correo.",
+                apagado=True),
+            e.nota(_PIE_CARRERA),
         ),
     },
     {

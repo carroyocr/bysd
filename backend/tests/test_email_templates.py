@@ -402,7 +402,7 @@ class TestEmailTemplatesAPI:
         # Counts follow DEFAULT_TEMPLATES: update them here when a template is added
         assert categories["atletas"] == 6, f"Expected 6 atletas templates, got {categories['atletas']}"
         assert categories["voluntarios"] == 9, f"Expected 9 voluntarios templates, got {categories['voluntarios']}"
-        assert categories["pagos"] == 6, f"Expected 6 pagos templates, got {categories['pagos']}"
+        assert categories["pagos"] == 10, f"Expected 10 pagos templates, got {categories['pagos']}"
         assert categories["sistema"] == 3, f"Expected 3 sistema templates, got {categories['sistema']}"
         
         print(f"✓ Template categories verified: {categories}")
