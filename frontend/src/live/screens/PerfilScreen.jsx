@@ -254,7 +254,14 @@ export default function PerfilScreen() {
   // Panel
   const [athlete, setAthlete] = useState(null);
   const [myRaces, setMyRaces] = useState([]);
+  // Si este atleta puede inscribirse hoy en la carrera publicada: con el botón
+  // encendido para todos, o porque la organización se lo habilitó a él.
+  const [inscripcion, setInscripcion] = useState(null);
   const [history, setHistory] = useState([]);
+  const recibirCarreras = (data) => {
+    setMyRaces(data.races || []);
+    setInscripcion(data.inscripcion || null);
+  };
   const [editMode, setEditMode] = useState(false);
   const [editData, setEditData] = useState({});
   const [showPwdForm, setShowPwdForm] = useState(false);
@@ -529,7 +536,7 @@ export default function PerfilScreen() {
     registrarAtleta(data.email);
     recordarUsuarioBiometrico(data.email);
     authJson('GET', '/api/athletes/my-races', { token: token() })
-      .then((r) => { if (r.ok) setMyRaces(r.data.races || []); });
+      .then((r) => { if (r.ok) recibirCarreras(r.data); });
     authJson('GET', '/api/athletes/race-history', { token: token() })
       .then((r) => { if (r.ok) setHistory(r.data.history || []); });
     fetchCaps();
@@ -596,7 +603,7 @@ export default function PerfilScreen() {
     if (ok) {
       setMsg({ type: 'ok', text: 'Inscripción cancelada' });
       authJson('GET', '/api/athletes/my-races', { token: token() })
-        .then((r) => { if (r.ok) setMyRaces(r.data.races || []); });
+        .then((r) => { if (r.ok) recibirCarreras(r.data); });
     } else {
       setMsg({ type: 'error', text: data.detail || 'No se pudo cancelar' });
     }
@@ -905,7 +912,7 @@ export default function PerfilScreen() {
           : `¡Inscripción realizada! Tu BIB es el #${data.bib}`,
       });
       authJson('GET', '/api/athletes/my-races', { token: token() })
-        .then((r) => { if (r.ok) setMyRaces(r.data.races || []); });
+        .then((r) => { if (r.ok) recibirCarreras(r.data); });
     } else {
       setMsg({ type: 'error', text: data.detail || 'Error al inscribirse' });
     }
@@ -1024,7 +1031,7 @@ export default function PerfilScreen() {
       setReceiptRace(null);
       setMsg({ type: 'ok', text: '¡Comprobante enviado! El equipo lo revisará pronto.' });
       authJson('GET', '/api/athletes/my-races', { token: token() })
-        .then((r) => { if (r.ok) setMyRaces(r.data.races || []); });
+        .then((r) => { if (r.ok) recibirCarreras(r.data); });
     } catch (err) {
       setMsg({ type: 'error', text: err.message });
     } finally {
@@ -1105,7 +1112,7 @@ export default function PerfilScreen() {
       setPlazoRace(null);
       setMsg({ type: 'ok', text: 'Solicitud enviada. Tu cupo queda reservado en cuanto la aprobemos.' });
       authJson('GET', '/api/athletes/my-races', { token: token() })
-        .then((r) => { if (r.ok) setMyRaces(r.data.races || []); });
+        .then((r) => { if (r.ok) recibirCarreras(r.data); });
     } catch (err) {
       setMsg({ type: 'error', text: err.message });
     } finally {
@@ -1507,8 +1514,8 @@ export default function PerfilScreen() {
 
         {tab === 'carreras' && (<>
         {/* Inscripción a la carrera activa */}
-        {config && config.show_preregistration !== false && athlete?.profile_complete &&
-          !myRaces.some((r) => r.is_active) && (
+        {config && (config.show_preregistration !== false || inscripcion?.habilitada === true) &&
+          athlete?.profile_complete && !myRaces.some((r) => r.is_active) && (
           <div className={`rounded-2xl px-4 py-4 ${T.card}`}>
             <h3 className="text-sm font-bold flex items-center gap-2 mb-1">
               <Heart className="w-4 h-4 text-[#E77622]" /> {config.name || 'Próxima edición'}
@@ -1516,8 +1523,9 @@ export default function PerfilScreen() {
             {!showInscription ? (
               <>
                 <p className={`text-xs mb-3 ${T.muted}`}>
-                  Inscríbete a la próxima edición desde la app. Completar el formulario
-                  garantiza tu espacio en la carrera.
+                  {inscripcion?.por_excepcion
+                    ? 'La organización habilitó tu inscripción a esta edición. Completar el formulario garantiza tu espacio en la carrera.'
+                    : 'Inscríbete a la próxima edición desde la app. Completar el formulario garantiza tu espacio en la carrera.'}
                 </p>
                 <PrimaryButton onClick={() => { setShowInscription(true); setMsg(null); }}>
                   Inscribirme
