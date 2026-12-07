@@ -2479,6 +2479,69 @@ async def admin_get_athlete_profiles(authorization: str = Header(None)):
     }
 
 
+# ==================== ADMIN: INSCRIPCION HABILITADA A ATLETAS EN ESPECIFICO ====================
+#
+# Con el boton de inscripcion apagado, la organizacion deja entrar a correos
+# concretos desde Atletas -> Perfiles (`services/inscripcion_excepciones.py`).
+# Van sobre la carrera que publica el sitio, a proposito y sin `race_code`:
+# es la unica cuya inscripcion ve el atleta en su perfil («Inscribirme» /
+# «Próximamente»), asi que una excepcion en otra carrera no serviria de nada.
+
+
+class ExcepcionInscripcion(BaseModel):
+    email: str
+
+
+async def _carrera_publicada(database) -> dict:
+    carrera = await carreras.carrera_publica(database)
+    if not carrera:
+        raise HTTPException(status_code=404, detail="No hay ninguna carrera publicada en el sitio")
+    return carrera
+
+
+@router.get("/admin/inscripcion-excepciones")
+async def admin_listar_inscripcion_excepciones(authorization: str = Header(None)):
+    """Los correos que pueden inscribirse en la carrera publicada con el boton apagado."""
+    from server import db as database
+
+    _verify_admin_token(authorization)
+    carrera = await _carrera_publicada(database)
+    return {
+        "race_code": carrera["code"],
+        "race_name": carrera.get("name", ""),
+        "abierta_a_todos": inscripcion_excepciones.abierta_a_todos(carrera),
+        "excepciones": await inscripcion_excepciones.listar(database, carrera["code"]),
+    }
+
+
+@router.post("/admin/inscripcion-excepciones")
+async def admin_habilitar_inscripcion(datos: ExcepcionInscripcion, authorization: str = Header(None)):
+    """Habilita la inscripcion a un correo aunque el boton este apagado."""
+    from server import db as database
+
+    usuario = _verify_admin_token(authorization)
+    carrera = await _carrera_publicada(database)
+    por = usuario.get("email") or usuario.get("username") or "panel"
+    excepcion = await inscripcion_excepciones.habilitar(database, carrera["code"], datos.email, por)
+    return {
+        "message": f"Inscripción habilitada para {excepcion['email']}",
+        "race_code": carrera["code"],
+        "excepcion": excepcion,
+    }
+
+
+@router.delete("/admin/inscripcion-excepciones")
+async def admin_retirar_inscripcion_excepcion(email: str, authorization: str = Header(None)):
+    """Quita la excepcion. Si ya se inscribio, su inscripcion se queda."""
+    from server import db as database
+
+    _verify_admin_token(authorization)
+    carrera = await _carrera_publicada(database)
+    if not await inscripcion_excepciones.retirar(database, carrera["code"], email):
+        raise HTTPException(status_code=404, detail="Ese correo no tenía la inscripción habilitada")
+    return {"message": "Excepción retirada", "race_code": carrera["code"]}
+
+
 def _require_admin_permission(authorization: str, permission: str):
     payload = verify_admin_token(authorization)
     if not has_permission(payload, permission):

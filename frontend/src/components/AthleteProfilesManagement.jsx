@@ -28,8 +28,60 @@ export default function AthleteProfilesManagement() {
   const [editModal, setEditModal] = useState(null); // athlete object
   const [editForm, setEditForm] = useState({ nombre: '', apellidos: '', telefono: '', sexo: '', nacionalidad: '' });
   const [savingEdit, setSavingEdit] = useState(false);
+  // Inscripción habilitada a atletas en específico con el botón apagado, para
+  // la carrera que publica el sitio (la única cuya inscripción ve el atleta
+  // en su perfil). `excepciones` es el conjunto de correos habilitados.
+  const [inscripcion, setInscripcion] = useState({ race_code: '', race_name: '', abierta_a_todos: true, excepciones: [] });
+  const [habilitandoId, setHabilitandoId] = useState(null);
 
   const token = sesionToken();
+  const habilitados = useMemo(() => new Set(inscripcion.excepciones.map((x) => x.email)), [inscripcion]);
+  // Inscrito en la carrera publicada (una cancelación o una baja no cuentan).
+  const inscritoEnLaPublicada = (a) =>
+    (a.registrations || []).some((r) => r.race_code === inscripcion.race_code && !['cancelled', 'baja'].includes(r.status));
+
+  const loadInscripcion = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/athletes/admin/inscripcion-excepciones`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) setInscripcion(await res.json());
+    } catch { /* sin carrera publicada no hay nada que habilitar */ }
+  }, [token]);
+
+  const habilitarInscripcion = async (athlete) => {
+    setHabilitandoId(athlete.id);
+    try {
+      const res = await fetch(`${API_URL}/api/athletes/admin/inscripcion-excepciones`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ email: athlete.email }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success(`${athlete.nombre} ${athlete.apellidos} ya puede inscribirse en ${inscripcion.race_name || 'la carrera'}`);
+        setInscripcion((prev) => ({ ...prev, excepciones: [...prev.excepciones.filter((x) => x.email !== d.excepcion.email), d.excepcion] }));
+      } else toast.error(d.detail || 'No se pudo habilitar');
+    } catch { toast.error('Error de conexión'); }
+    finally { setHabilitandoId(null); }
+  };
+
+  const retirarInscripcion = async (athlete) => {
+    if (!window.confirm(`¿Retirar la inscripción habilitada a ${athlete.nombre} ${athlete.apellidos}?`)) return;
+    setHabilitandoId(athlete.id);
+    try {
+      const res = await fetch(`${API_URL}/api/athletes/admin/inscripcion-excepciones?email=${encodeURIComponent(athlete.email)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        toast.success('Excepción retirada');
+        setInscripcion((prev) => ({ ...prev, excepciones: prev.excepciones.filter((x) => x.email !== athlete.email.toLowerCase()) }));
+      } else toast.error(d.detail || 'No se pudo retirar');
+    } catch { toast.error('Error de conexión'); }
+    finally { setHabilitandoId(null); }
+  };
 
   const openEditModal = (athlete) => {
     setEditForm({
@@ -106,7 +158,7 @@ export default function AthleteProfilesManagement() {
     }
   }, [token]);
 
-  useEffect(() => { loadData(); }, [loadData]);
+  useEffect(() => { loadData(); loadInscripcion(); }, [loadData, loadInscripcion]);
 
   const toggleSort = (field) => {
     if (sortField === field) setSortAsc(!sortAsc);
@@ -120,6 +172,7 @@ export default function AthleteProfilesManagement() {
     else if (filterStatus === 'not_inscribed') data = data.filter((a) => !a.inscribed);
     else if (filterStatus === 'verified') data = data.filter((a) => a.email_verified);
     else if (filterStatus === 'unverified') data = data.filter((a) => !a.email_verified);
+    else if (filterStatus === 'habilitados') data = data.filter((a) => habilitados.has(a.email?.toLowerCase()));
 
     if (searchTerm) {
       const q = searchTerm.toLowerCase();
@@ -144,7 +197,7 @@ export default function AthleteProfilesManagement() {
     });
 
     return data;
-  }, [athletes, filterStatus, searchTerm, sortField, sortAsc]);
+  }, [athletes, filterStatus, searchTerm, sortField, sortAsc, habilitados]);
 
   const exportCSV = () => {
     const header = 'Nombre,Apellidos,Email,Teléfono,Sexo,Nacionalidad,Ciudad,Talla,Tipo Sangre,Email Verificado,Inscrito,Fecha Registro\n';
@@ -220,6 +273,13 @@ export default function AthleteProfilesManagement() {
             <Users className="w-5 h-5 text-[#E8772E]" />
             Perfiles de Atletas
           </CardTitle>
+          {inscripcion.race_code && (
+            <p className="text-sm text-muted-foreground" data-testid="inscripcion-aviso">
+              {inscripcion.abierta_a_todos
+                ? `La inscripción a ${inscripcion.race_name} está abierta para todos.`
+                : `La inscripción a ${inscripcion.race_name} está cerrada: con el icono de usuario con visto se le habilita a un atleta en concreto.`}
+            </p>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-3">
@@ -239,6 +299,7 @@ export default function AthleteProfilesManagement() {
                 { key: 'inscribed', label: 'Inscritos', icon: ClipboardList },
                 { key: 'not_inscribed', label: 'Sin Inscribir', icon: UserX },
                 { key: 'verified', label: 'Verificados', icon: ShieldCheck },
+                { key: 'habilitados', label: `Inscripción habilitada (${habilitados.size})`, icon: UserCheck },
               ].map(({ key, label, icon: Icon }) => (
                 <Button
                   key={key}
@@ -304,11 +365,18 @@ export default function AthleteProfilesManagement() {
                     </td>
                     <td className="px-3 py-2.5 text-gray-600">{a.nacionalidad || '—'}</td>
                     <td className="px-3 py-2.5">
-                      {a.inscribed ? (
-                        <Badge className="bg-green-100 text-green-700 hover:bg-green-100">Inscrito</Badge>
-                      ) : (
-                        <Badge variant="outline" className="text-amber-500 border-amber-300">Sin inscribir</Badge>
-                      )}
+                      <div className="flex flex-col items-start gap-1">
+                        {a.inscribed ? (
+                          <Badge className="bg-green-100 text-green-700 hover:bg-green-100">Inscrito</Badge>
+                        ) : (
+                          <Badge variant="outline" className="text-amber-500 border-amber-300">Sin inscribir</Badge>
+                        )}
+                        {habilitados.has(a.email?.toLowerCase()) && !inscritoEnLaPublicada(a) && (
+                          <Badge variant="outline" className="text-primary border-primary/40 text-[11px]" data-testid={`habilitado-${a.id}`}>
+                            Inscripción habilitada
+                          </Badge>
+                        )}
+                      </div>
                     </td>
                     <td className="px-3 py-2.5 text-gray-500 text-xs">
                       {a.created_at ? new Date(a.created_at).toLocaleDateString('es-DO') : '—'}
@@ -328,6 +396,31 @@ export default function AthleteProfilesManagement() {
                               ? <Loader2 className="w-4 h-4 animate-spin" />
                               : <CheckCircle2 className="w-4 h-4" />}
                           </Button>
+                        )}
+                        {inscripcion.race_code && !inscritoEnLaPublicada(a) && (
+                          habilitados.has(a.email?.toLowerCase()) ? (
+                            <Button
+                              size="sm" variant="ghost"
+                              onClick={() => retirarInscripcion(a)}
+                              disabled={habilitandoId === a.id}
+                              className="h-8 text-primary hover:text-destructive hover:bg-red-50"
+                              title={`Retirar la inscripción habilitada a ${inscripcion.race_name}`}
+                              data-testid={`retirar-inscripcion-btn-${a.id}`}
+                            >
+                              {habilitandoId === a.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserX className="w-4 h-4" />}
+                            </Button>
+                          ) : !inscripcion.abierta_a_todos && (
+                            <Button
+                              size="sm" variant="ghost"
+                              onClick={() => habilitarInscripcion(a)}
+                              disabled={habilitandoId === a.id}
+                              className="h-8 text-gray-600 hover:text-primary hover:bg-primary/10"
+                              title={`Habilitar la inscripción a ${inscripcion.race_name} aunque esté cerrada`}
+                              data-testid={`habilitar-inscripcion-btn-${a.id}`}
+                            >
+                              {habilitandoId === a.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
+                            </Button>
+                          )
                         )}
                         <Button
                           size="sm" variant="ghost"
