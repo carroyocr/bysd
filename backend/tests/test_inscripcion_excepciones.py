@@ -9,8 +9,9 @@ organizacion puede dejar entrar a correos concretos sin volver a abrirla
 - que con el boton encendido las excepciones no pinten nada: todos pueden;
 - que `my-races` le diga a la web y a la app si este atleta puede inscribirse
   hoy y si es por excepcion;
-- que el panel habilite, liste y retire, sin duplicar y rechazando lo que no
-  es un correo, y que la lista no salga por la ficha publica de la carrera.
+- que el panel (Atletas -> Perfiles, permiso `athletes`) habilite, liste y
+  retire sobre la carrera publicada, sin duplicar y rechazando lo que no es un
+  correo, y que la lista no salga por la ficha publica de la carrera.
 
 Van contra una base de usar y tirar en el Mongo local:
 
@@ -36,6 +37,7 @@ from pymongo.errors import PyMongoError  # noqa: E402
 import server  # noqa: E402
 from routes import athletes, push, race_config  # noqa: E402
 from services import cuentas, inscripcion_excepciones, template_email_service  # noqa: E402
+from services.auth import encode_admin_token  # noqa: E402
 
 MONGO = os.environ.get("TEST_MONGO_URL", "mongodb://localhost:27017")
 CARRERA = "BYSD-2027"
@@ -93,6 +95,21 @@ async def _sesion(db, email=CORREO):
         db, email=email.lower(), password="clave-de-prueba-1", nombre="Ana",
         roles=[cuentas.ATLETA], email_verified=True, athlete_profile_id=perfil.inserted_id)
     return "Bearer " + cuentas.emitir_token(cuenta)
+
+
+PANEL = "Bearer " + encode_admin_token({"username": "admin@bysd.do", "is_admin": False, "permissions": ["athletes"]})
+
+
+def _habilitar(email):
+    return athletes.admin_habilitar_inscripcion(athletes.ExcepcionInscripcion(email=email), authorization=PANEL)
+
+
+def _listar():
+    return athletes.admin_listar_inscripcion_excepciones(authorization=PANEL)
+
+
+def _retirar(email):
+    return athletes.admin_retirar_inscripcion_excepcion(email=email, authorization=PANEL)
 
 
 def _inscribirse(sesion):
@@ -172,21 +189,17 @@ def test_el_panel_habilita_lista_y_retira_sin_duplicar(monkeypatch):
     async def caso(db):
         await db.race_configurations.insert_one(_carrera(show_preregistration=False))
         await db.athletes.insert_one({"email": "con.perfil@correo.com", "nombre": "Luis", "apellidos": "Pérez"})
-        usuario = {"email": "admin@bysd.do"}
 
-        await race_config.habilitar_inscripcion_a(
-            CARRERA, race_config.ExcepcionInscripcion(email="Con.Perfil@correo.com"), user=usuario)
-        await race_config.habilitar_inscripcion_a(
-            CARRERA, race_config.ExcepcionInscripcion(email="con.perfil@correo.com"), user=usuario)
-        await race_config.habilitar_inscripcion_a(
-            CARRERA, race_config.ExcepcionInscripcion(email="sin.perfil@correo.com"), user=usuario)
+        await _habilitar("Con.Perfil@correo.com")
+        await _habilitar("con.perfil@correo.com")
+        await _habilitar("sin.perfil@correo.com")
 
         with pytest.raises(HTTPException) as error:
-            await race_config.habilitar_inscripcion_a(
-                CARRERA, race_config.ExcepcionInscripcion(email="esto no es un correo"), user=usuario)
+            await _habilitar("esto no es un correo")
         assert error.value.status_code == 400
 
-        lista = await race_config.listar_excepciones_de_inscripcion(CARRERA, user=usuario)
+        lista = await _listar()
+        assert lista["race_code"] == CARRERA and lista["race_name"] == "Enero 2027"
         assert lista["abierta_a_todos"] is False
         assert [(x["email"], x["nombre"], x["tiene_perfil"], x["inscrito"]) for x in lista["excepciones"]] == [
             ("con.perfil@correo.com", "Luis Pérez", True, False),
@@ -194,13 +207,30 @@ def test_el_panel_habilita_lista_y_retira_sin_duplicar(monkeypatch):
         ]
         assert lista["excepciones"][0]["por"] == "admin@bysd.do"
 
-        await race_config.retirar_excepcion_de_inscripcion(CARRERA, email="CON.PERFIL@correo.com", user=usuario)
-        lista = await race_config.listar_excepciones_de_inscripcion(CARRERA, user=usuario)
+        await _retirar("CON.PERFIL@correo.com")
+        lista = await _listar()
         assert [x["email"] for x in lista["excepciones"]] == ["sin.perfil@correo.com"]
 
         with pytest.raises(HTTPException) as error:
-            await race_config.retirar_excepcion_de_inscripcion(CARRERA, email="con.perfil@correo.com", user=usuario)
+            await _retirar("con.perfil@correo.com")
         assert error.value.status_code == 404
+    correr(caso, monkeypatch)
+
+
+def test_el_panel_trabaja_sobre_la_carrera_publicada_y_exige_el_permiso(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_many([
+            _carrera(show_preregistration=False),
+            _carrera(code="MUNDIAL-2026", name="Mundial", is_active=False, show_preregistration=False),
+        ])
+        await _habilitar(CORREO)
+        assert await db.inscripcion_excepciones.find_one({"race_code": CARRERA, "email": CORREO.lower()})
+        assert await db.inscripcion_excepciones.find_one({"race_code": "MUNDIAL-2026"}) is None
+
+        sin_permiso = "Bearer " + encode_admin_token({"username": "s@bysd.do", "is_admin": False, "permissions": ["volunteers"]})
+        with pytest.raises(HTTPException) as error:
+            await athletes.admin_listar_inscripcion_excepciones(authorization=sin_permiso)
+        assert error.value.status_code == 403
     correr(caso, monkeypatch)
 
 
@@ -211,10 +241,10 @@ def test_retirar_la_excepcion_no_toca_la_inscripcion_ya_hecha(monkeypatch):
         sesion = await _sesion(db)
         await _inscribirse(sesion)
 
-        lista = await race_config.listar_excepciones_de_inscripcion(CARRERA, user={})
+        lista = await _listar()
         assert lista["excepciones"][0]["inscrito"] is True
 
-        await race_config.retirar_excepcion_de_inscripcion(CARRERA, email=CORREO, user={})
+        await _retirar(CORREO)
         assert await db.registrations.count_documents({"email": CORREO.lower()}) == 1
     correr(caso, monkeypatch)
 
