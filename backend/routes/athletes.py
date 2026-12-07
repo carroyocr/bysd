@@ -12,7 +12,8 @@ import html
 import logging
 import re
 
-from services import bajas, correo_turnos, cupos, rate_limit
+from services import bajas, correo_turnos, cupos, inscripcion_excepciones, rate_limit
+from services import races as carreras
 from services.auth import (
     ALGORITHM,
     ATHLETE_SECRET_KEY,
@@ -1261,8 +1262,17 @@ async def get_my_races(authorization: str = Header(None)):
     
     # Sort by race date, active races first
     result.sort(key=lambda x: (not x["is_active"], x.get("race_date") or ""))
-    
-    return {"races": result}
+
+    # Si este atleta puede inscribirse hoy en la carrera que publica el sitio:
+    # con el boton encendido, o por una excepcion de la organizacion con el
+    # boton apagado (`services/inscripcion_excepciones.py`). La web y la app
+    # deciden con esto si ensenan «Inscribirme» o «Próximamente».
+    publica = await carreras.carrera_publica(database)
+    inscripcion = await inscripcion_excepciones.estado_para(
+        database, publica, (athlete or {}).get("email")
+    )
+
+    return {"races": result, "inscripcion": inscripcion}
 
 
 @router.post("/register-race")
@@ -1283,7 +1293,12 @@ async def register_for_race(data: RaceRegistrationRequest, authorization: str = 
     race = await database.race_configurations.find_one({"code": data.race_code})
     if not race:
         raise HTTPException(status_code=404, detail="Carrera no encontrada")
-    
+
+    # Con el boton de inscripcion apagado solo entra quien tenga la excepcion
+    # (`services/inscripcion_excepciones.py`). La regla la impone aqui el
+    # backend; la web y la app solo pintan lo que `my-races` les dice.
+    await inscripcion_excepciones.exigir_habilitada(database, race, athlete["email"])
+
     # Check if already registered
     existing = await database.registrations.find_one({
         "race_code": data.race_code,

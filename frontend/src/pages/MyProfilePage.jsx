@@ -116,6 +116,7 @@ export default function MyProfilePage() {
 
   // Dashboard state
   const [myRaces, setMyRaces] = useState([]);
+  const [inscripcion, setInscripcion] = useState(null);
   const [raceHistory, setRaceHistory] = useState([]);
   const [activeTab, setActiveTab] = useState('profile');
   const [editMode, setEditMode] = useState(false);
@@ -189,7 +190,12 @@ export default function MyProfilePage() {
 
   const fetchMyRaces = async () => {
     const { ok, data } = await apiCall('GET', `${API_URL}/api/athletes/my-races`);
-    if (ok) setMyRaces(data.races || []);
+    if (ok) {
+      setMyRaces(data.races || []);
+      // Si este atleta puede inscribirse hoy: con el botón encendido para todos,
+      // o porque la organización le habilitó la inscripción a él en concreto.
+      setInscripcion(data.inscripcion || null);
+    }
   };
 
   const fetchRaceHistory = async () => {
@@ -967,6 +973,9 @@ export default function MyProfilePage() {
   if (currentView === VIEW_DASHBOARD && athlete) {
     const activeRace = config;
     const isRegisteredForActive = myRaces.some(r => r.is_active);
+    // El botón encendido abre a todos; apagado, solo a quien la organización
+    // habilitó aparte (`inscripcion` sale de my-races y lo decide el backend).
+    const puedeInscribirse = config?.show_preregistration !== false || inscripcion?.habilitada === true;
     
     return (
       <PageContent>
@@ -1276,10 +1285,12 @@ export default function MyProfilePage() {
                     <div>
                       <h3 className="font-display text-xl text-foreground">{activeRace.name || 'Backyard Ultra Santo Domingo'}</h3>
                       <p className="text-muted-foreground text-sm">
-                        {config?.show_preregistration !== false ? 'Inscribete a la proxima edicion' : 'La inscripcion aun no esta habilitada'}
+                        {inscripcion?.por_excepcion
+                          ? 'La organizacion habilito tu inscripcion a esta edicion'
+                          : puedeInscribirse ? 'Inscribete a la proxima edicion' : 'La inscripcion aun no esta habilitada'}
                       </p>
                     </div>
-                    {config?.show_preregistration !== false ? (
+                    {puedeInscribirse ? (
                       <Button size="lg" onClick={() => setShowInscription(true)} data-testid="open-inscription-btn">
                         <Heart className="w-4 h-4 mr-2" /> Inscribirme
                       </Button>

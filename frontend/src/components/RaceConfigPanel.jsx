@@ -10,7 +10,7 @@ import {
   Tag, Image, Archive, RotateCw, Trash2, CheckCircle, AlertCircle,
   DollarSign, Hash, FileText, CreditCard, Building2, User, Loader2,
   Mail, Send, Eye, EyeOff, Users, MessageCircle, ClipboardList, Info, Bell,
-  Handshake, Route, Youtube
+  Handshake, Route, Youtube, UserCheck, X
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { adminFetch } from '../lib/adminApi';
@@ -725,6 +725,62 @@ export default function RaceConfigPanel() {
   useEffect(() => {
     setStreamUrl(streamGuardado);
   }, [streamCode, streamGuardado]);
+
+  // Atletas con la inscripción habilitada aunque el botón esté apagado. Van en
+  // su propia colección y se guardan al momento, sin pasar por «Guardar».
+  const [excepciones, setExcepciones] = useState([]);
+  const [excepcionEmail, setExcepcionEmail] = useState('');
+  const [excepcionSaving, setExcepcionSaving] = useState(false);
+  const excepcionesCode = activeRace?.code && !activeRace?.is_default ? activeRace.code : '';
+
+  useEffect(() => {
+    if (!excepcionesCode) { setExcepciones([]); return; }
+    let vivo = true;
+    adminFetch(`${API_URL}/api/race-config/inscripcion-excepciones/${excepcionesCode}`)
+      .then((r) => (r.ok ? r.json() : { excepciones: [] }))
+      .then((data) => { if (vivo) setExcepciones(data.excepciones || []); })
+      .catch(() => { if (vivo) setExcepciones([]); });
+    return () => { vivo = false; };
+  }, [excepcionesCode]);
+
+  const handleHabilitarExcepcion = async (e) => {
+    e?.preventDefault?.();
+    const email = excepcionEmail.trim().toLowerCase();
+    if (!excepcionesCode || !email) return;
+    setExcepcionSaving(true);
+    try {
+      const response = await adminFetch(`${API_URL}/api/race-config/inscripcion-excepciones/${excepcionesCode}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'No se pudo habilitar');
+      setExcepciones((prev) => [...prev.filter((x) => x.email !== data.excepcion.email), data.excepcion]);
+      setExcepcionEmail('');
+      toast.success(data.message);
+    } catch (error) {
+      toast.error(error.message || 'No se pudo habilitar');
+    } finally {
+      setExcepcionSaving(false);
+    }
+  };
+
+  const handleRetirarExcepcion = async (email) => {
+    if (!excepcionesCode) return;
+    try {
+      const response = await adminFetch(
+        `${API_URL}/api/race-config/inscripcion-excepciones/${excepcionesCode}?email=${encodeURIComponent(email)}`,
+        { method: 'DELETE' }
+      );
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'No se pudo retirar');
+      setExcepciones((prev) => prev.filter((x) => x.email !== email));
+      toast.success('Excepción retirada');
+    } catch (error) {
+      toast.error(error.message || 'No se pudo retirar');
+    }
+  };
 
   const handleSaveStream = async () => {
     if (!streamCode) return;
@@ -1658,6 +1714,57 @@ export default function RaceConfigPanel() {
                         )}
                       </p>
                     </div>
+
+                    {/* Atletas en específico que pueden inscribirse con el botón apagado */}
+                    {excepcionesCode && (
+                      <div className="mt-3 pt-3 border-t border-dashed" data-testid="inscripcion-excepciones">
+                        <h5 className="text-sm font-medium flex items-center gap-1.5">
+                          <UserCheck className="w-4 h-4 text-primary" /> Atletas con la inscripción habilitada
+                        </h5>
+                        <p className="text-xs text-muted-foreground mt-1">
+                          Pueden inscribirse aunque el botón esté apagado. Se guarda al momento, por correo;
+                          vale también para quien aún no ha creado su perfil.
+                          {editForm.show_preregistration && ' Con el botón encendido no hacen falta: todos pueden.'}
+                        </p>
+                        <form onSubmit={handleHabilitarExcepcion} className="flex gap-2 mt-2">
+                          <Input
+                            type="email"
+                            placeholder="correo@del-atleta.com"
+                            value={excepcionEmail}
+                            onChange={(e) => setExcepcionEmail(e.target.value)}
+                            className="h-9 text-sm"
+                            data-testid="excepcion-email"
+                          />
+                          <Button type="submit" size="sm" disabled={excepcionSaving || !excepcionEmail.trim()} data-testid="excepcion-habilitar">
+                            {excepcionSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Plus className="w-4 h-4 mr-1" /> Habilitar</>}
+                          </Button>
+                        </form>
+                        {excepciones.length > 0 && (
+                          <ul className="mt-2 divide-y divide-border rounded-md border border-border bg-background">
+                            {excepciones.map((x) => (
+                              <li key={x.email} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                                <div className="min-w-0">
+                                  <p className="truncate">{x.email}</p>
+                                  <p className="text-xs text-muted-foreground truncate">
+                                    {x.nombre || (x.tiene_perfil ? 'Con perfil' : 'Aún sin perfil')}
+                                    {x.inscrito && ' · Ya inscrito'}
+                                  </p>
+                                </div>
+                                <Button
+                                  type="button" variant="ghost" size="sm"
+                                  className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                                  onClick={() => handleRetirarExcepcion(x.email)}
+                                  title="Retirar la excepción"
+                                  data-testid={`excepcion-retirar-${x.email}`}
+                                >
+                                  <X className="w-4 h-4" />
+                                </Button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   {/* Sponsors Page Toggle */}

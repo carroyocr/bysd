@@ -19,7 +19,7 @@ MANUALS_DIR.mkdir(parents=True, exist_ok=True)
 
 from services.auth import require_permission
 from services import races as carreras
-from services import transmision
+from services import inscripcion_excepciones, transmision
 
 # Configurar la carrera (fechas, logos, manuales, textos) es el permiso "config".
 #
@@ -429,6 +429,53 @@ async def update_race(
         "message": f"Carrera '{code}' actualizada",
         "race": updated
     }
+
+
+# ============= INSCRIPCION HABILITADA A ATLETAS EN ESPECIFICO =============
+#
+# Con el boton de inscripcion apagado, la organizacion puede dejar entrar a
+# correos concretos (`services/inscripcion_excepciones.py`). Viven en su
+# propia coleccion y no en la ficha de la carrera, porque `/active` es publico
+# y devuelve la ficha casi entera: una lista de correos no puede salir por ahi.
+
+
+class ExcepcionInscripcion(BaseModel):
+    email: str
+
+
+@router.get("/inscripcion-excepciones/{code}")
+async def listar_excepciones_de_inscripcion(code: str, user=solo_config):
+    """Los correos que pueden inscribirse en la carrera con el boton apagado."""
+    from server import db as database
+
+    carrera = await carreras.obtener_carrera(database, code)
+    return {
+        "race_code": carrera["code"],
+        "abierta_a_todos": inscripcion_excepciones.abierta_a_todos(carrera),
+        "excepciones": await inscripcion_excepciones.listar(database, carrera["code"]),
+    }
+
+
+@router.post("/inscripcion-excepciones/{code}")
+async def habilitar_inscripcion_a(code: str, datos: ExcepcionInscripcion, user=solo_config):
+    """Habilita la inscripcion a un correo aunque el boton este apagado."""
+    from server import db as database
+
+    carrera = await carreras.obtener_carrera(database, code)
+    por = (user or {}).get("email") or (user or {}).get("username") or "panel"
+    excepcion = await inscripcion_excepciones.habilitar(database, carrera["code"], datos.email, por)
+    return {"message": f"Inscripción habilitada para {excepcion['email']}", "excepcion": excepcion}
+
+
+@router.delete("/inscripcion-excepciones/{code}")
+async def retirar_excepcion_de_inscripcion(code: str, email: str, user=solo_config):
+    """Quita la excepcion. Si ya se inscribio, su inscripcion se queda."""
+    from server import db as database
+
+    carrera = await carreras.obtener_carrera(database, code)
+    if not await inscripcion_excepciones.retirar(database, carrera["code"], email):
+        raise HTTPException(status_code=404, detail="Ese correo no tenía la inscripción habilitada")
+    return {"message": "Excepción retirada"}
 
 
 @router.post("/activate/{code}")

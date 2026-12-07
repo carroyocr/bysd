@@ -1,0 +1,230 @@
+"""Inscripcion habilitada a atletas en especifico con el boton apagado.
+
+El interruptor «Inscripcion de Atletas» cierra la inscripcion para todos; la
+organizacion puede dejar entrar a correos concretos sin volver a abrirla
+(`services/inscripcion_excepciones.py`). Lo que estos tests protegen:
+
+- que con el boton apagado `register-race` rechace a quien no tiene la
+  excepcion y acepte a quien si, comparando el correo en minusculas;
+- que con el boton encendido las excepciones no pinten nada: todos pueden;
+- que `my-races` le diga a la web y a la app si este atleta puede inscribirse
+  hoy y si es por excepcion;
+- que el panel habilite, liste y retire, sin duplicar y rechazando lo que no
+  es un correo, y que la lista no salga por la ficha publica de la carrera.
+
+Van contra una base de usar y tirar en el Mongo local:
+
+    backend/.venv/bin/python -m pytest tests/test_inscripcion_excepciones.py -v
+"""
+import asyncio
+import os
+import uuid
+
+import pytest
+from fastapi import HTTPException
+
+os.environ.setdefault("JWT_SECRET_KEY", "clave-solo-para-tests-" + "x" * 40)
+os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
+os.environ.setdefault("DB_NAME", "bysd_test_rutas")
+os.environ.setdefault("EMAILS_ACTIVOS", "false")
+os.environ.setdefault("RATE_LIMIT_OFF", "1")
+
+from motor.motor_asyncio import AsyncIOMotorClient  # noqa: E402
+from pymongo import MongoClient  # noqa: E402
+from pymongo.errors import PyMongoError  # noqa: E402
+
+import server  # noqa: E402
+from routes import athletes, push, race_config  # noqa: E402
+from services import cuentas, inscripcion_excepciones, template_email_service  # noqa: E402
+
+MONGO = os.environ.get("TEST_MONGO_URL", "mongodb://localhost:27017")
+CARRERA = "BYSD-2027"
+CORREO = "Invitada@Correo.com"
+
+
+def _hay_mongo() -> bool:
+    try:
+        MongoClient(MONGO, serverSelectionTimeoutMS=800).admin.command("ping")
+        return True
+    except PyMongoError:
+        return False
+
+
+pytestmark = pytest.mark.skipif(not _hay_mongo(), reason="Hace falta un Mongo local")
+
+
+def correr(caso, monkeypatch):
+    async def _callado(*args, **kwargs):
+        return True
+
+    monkeypatch.setattr(template_email_service, "send_email_with_template", _callado)
+    monkeypatch.setattr(push, "avisar_atleta", _callado)
+
+    async def _todo():
+        cliente = AsyncIOMotorClient(MONGO)
+        nombre = f"bysd_test_{uuid.uuid4().hex[:12]}"
+        db = cliente[nombre]
+        monkeypatch.setattr(server, "db", db)
+        try:
+            resultado = await caso(db)
+            otras = [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+            if otras:
+                await asyncio.gather(*otras, return_exceptions=True)
+            return resultado
+        finally:
+            await cliente.drop_database(nombre)
+            cliente.close()
+
+    return asyncio.run(_todo())
+
+
+def _carrera(**extra):
+    return {
+        "code": CARRERA, "name": "Enero 2027", "date": "2027-01-23", "is_active": True,
+        "estado": "inscripcion", "max_participants": 120, "registration_cost": 4000, **extra,
+    }
+
+
+async def _sesion(db, email=CORREO):
+    """Un perfil de atleta con su cuenta; devuelve la cabecera de autorizacion."""
+    perfil = await db.athletes.insert_one(
+        {"email": email.lower(), "nombre": "Ana", "apellidos": "Invitada", "email_verified": True})
+    cuenta = await cuentas.crear(
+        db, email=email.lower(), password="clave-de-prueba-1", nombre="Ana",
+        roles=[cuentas.ATLETA], email_verified=True, athlete_profile_id=perfil.inserted_id)
+    return "Bearer " + cuentas.emitir_token(cuenta)
+
+
+def _inscribirse(sesion):
+    return athletes.register_for_race(athletes.RaceRegistrationRequest(race_code=CARRERA), authorization=sesion)
+
+
+# ==================== La regla ====================
+
+
+def test_con_el_boton_apagado_solo_entra_quien_tiene_la_excepcion(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_one(_carrera(show_preregistration=False))
+        sesion = await _sesion(db)
+
+        with pytest.raises(HTTPException) as error:
+            await _inscribirse(sesion)
+        assert error.value.status_code == 403
+        assert error.value.detail == inscripcion_excepciones.MENSAJE_CERRADA
+        assert await db.registrations.count_documents({}) == 0
+
+        # El panel escribe el correo con mayusculas y espacios: da igual.
+        await inscripcion_excepciones.habilitar(db, CARRERA, "  INVITADA@correo.com ", por="admin")
+        respuesta = await _inscribirse(sesion)
+        assert respuesta["success"] is True
+        assert await db.registrations.count_documents({"email": CORREO.lower()}) == 1
+    correr(caso, monkeypatch)
+
+
+def test_la_excepcion_es_de_esa_carrera_y_de_ese_correo(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_one(_carrera(show_preregistration=False))
+        await inscripcion_excepciones.habilitar(db, "OTRA-CARRERA", CORREO, por="admin")
+        await inscripcion_excepciones.habilitar(db, CARRERA, "otra@correo.com", por="admin")
+        sesion = await _sesion(db)
+        with pytest.raises(HTTPException) as error:
+            await _inscribirse(sesion)
+        assert error.value.status_code == 403
+    correr(caso, monkeypatch)
+
+
+def test_con_el_boton_encendido_todos_pueden(monkeypatch):
+    async def caso(db):
+        # Sin el campo (ficha antigua) el boton cuenta como encendido.
+        await db.race_configurations.insert_one(_carrera())
+        sesion = await _sesion(db)
+        respuesta = await _inscribirse(sesion)
+        assert respuesta["success"] is True
+    correr(caso, monkeypatch)
+
+
+# ==================== Lo que leen la web y la app ====================
+
+
+def test_my_races_dice_si_puede_inscribirse_y_si_es_por_excepcion(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_one(_carrera(show_preregistration=False))
+        sesion = await _sesion(db)
+
+        cerrada = await athletes.get_my_races(authorization=sesion)
+        assert cerrada["races"] == []
+        assert cerrada["inscripcion"] == {"race_code": CARRERA, "habilitada": False, "por_excepcion": False}
+
+        await inscripcion_excepciones.habilitar(db, CARRERA, CORREO, por="admin")
+        habilitada = await athletes.get_my_races(authorization=sesion)
+        assert habilitada["inscripcion"] == {"race_code": CARRERA, "habilitada": True, "por_excepcion": True}
+
+        await db.race_configurations.update_one({"code": CARRERA}, {"$set": {"show_preregistration": True}})
+        abierta = await athletes.get_my_races(authorization=sesion)
+        assert abierta["inscripcion"] == {"race_code": CARRERA, "habilitada": True, "por_excepcion": False}
+    correr(caso, monkeypatch)
+
+
+# ==================== El panel ====================
+
+
+def test_el_panel_habilita_lista_y_retira_sin_duplicar(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_one(_carrera(show_preregistration=False))
+        await db.athletes.insert_one({"email": "con.perfil@correo.com", "nombre": "Luis", "apellidos": "Pérez"})
+        usuario = {"email": "admin@bysd.do"}
+
+        await race_config.habilitar_inscripcion_a(
+            CARRERA, race_config.ExcepcionInscripcion(email="Con.Perfil@correo.com"), user=usuario)
+        await race_config.habilitar_inscripcion_a(
+            CARRERA, race_config.ExcepcionInscripcion(email="con.perfil@correo.com"), user=usuario)
+        await race_config.habilitar_inscripcion_a(
+            CARRERA, race_config.ExcepcionInscripcion(email="sin.perfil@correo.com"), user=usuario)
+
+        with pytest.raises(HTTPException) as error:
+            await race_config.habilitar_inscripcion_a(
+                CARRERA, race_config.ExcepcionInscripcion(email="esto no es un correo"), user=usuario)
+        assert error.value.status_code == 400
+
+        lista = await race_config.listar_excepciones_de_inscripcion(CARRERA, user=usuario)
+        assert lista["abierta_a_todos"] is False
+        assert [(x["email"], x["nombre"], x["tiene_perfil"], x["inscrito"]) for x in lista["excepciones"]] == [
+            ("con.perfil@correo.com", "Luis Pérez", True, False),
+            ("sin.perfil@correo.com", None, False, False),
+        ]
+        assert lista["excepciones"][0]["por"] == "admin@bysd.do"
+
+        await race_config.retirar_excepcion_de_inscripcion(CARRERA, email="CON.PERFIL@correo.com", user=usuario)
+        lista = await race_config.listar_excepciones_de_inscripcion(CARRERA, user=usuario)
+        assert [x["email"] for x in lista["excepciones"]] == ["sin.perfil@correo.com"]
+
+        with pytest.raises(HTTPException) as error:
+            await race_config.retirar_excepcion_de_inscripcion(CARRERA, email="con.perfil@correo.com", user=usuario)
+        assert error.value.status_code == 404
+    correr(caso, monkeypatch)
+
+
+def test_retirar_la_excepcion_no_toca_la_inscripcion_ya_hecha(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_one(_carrera(show_preregistration=False))
+        await inscripcion_excepciones.habilitar(db, CARRERA, CORREO, por="admin")
+        sesion = await _sesion(db)
+        await _inscribirse(sesion)
+
+        lista = await race_config.listar_excepciones_de_inscripcion(CARRERA, user={})
+        assert lista["excepciones"][0]["inscrito"] is True
+
+        await race_config.retirar_excepcion_de_inscripcion(CARRERA, email=CORREO, user={})
+        assert await db.registrations.count_documents({"email": CORREO.lower()}) == 1
+    correr(caso, monkeypatch)
+
+
+def test_la_lista_no_sale_por_la_ficha_publica(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_one(_carrera(show_preregistration=False))
+        await inscripcion_excepciones.habilitar(db, CARRERA, CORREO, por="admin")
+        activa = await race_config.get_active_race(None)
+        assert CORREO.lower() not in str(activa)
+        ficha = await db.race_configurations.find_one({"code": CARRERA})
+        assert CORREO.lower() not in str(ficha)
+    correr(caso, monkeypatch)
