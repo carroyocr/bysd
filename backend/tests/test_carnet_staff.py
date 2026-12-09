@@ -201,3 +201,61 @@ def test_el_espaciado_del_rotulo_no_se_pega_al_lienzo():
             # Todo bloque con espaciado propio va envuelto en q/Q
             inicio = flujo.rindex("q", 0, bloque.start())
             assert "Q" not in flujo[inicio:bloque.start()]
+
+
+# ---------------- El carnet digital ----------------
+
+
+def _paginas(pdf: bytes):
+    from PyPDF2 import PdfReader
+
+    return PdfReader(io.BytesIO(pdf)).pages
+
+
+def test_el_digital_es_una_cara_por_pagina_al_tamano_de_la_tarjeta():
+    paginas = _paginas(carnet_staff.construir_pdf_digital([carnet()]).getvalue())
+    assert len(paginas) == 2
+    for pagina in paginas:
+        caja = pagina.mediabox
+        assert abs(float(caja.width) - carnet_staff.ANCHO) < 0.01
+        assert abs(float(caja.height) - carnet_staff.ALTO) < 0.01
+
+
+def test_el_digital_no_lleva_marcas_de_corte_ni_sangrado():
+    """En pantalla no hay nada que recortar: ni rayas fuera de la tarjeta, ni
+    franjas que se pasen del borde, ni la linea de instrucciones."""
+    contenido = carnet_staff.construir_pdf_digital([carnet()]).getvalue()
+    for pagina in _paginas(contenido):
+        flujo = pagina.get_contents().get_data().decode("latin-1")
+        # Las marcas de corte son lineas (`l`) y la del doblez va punteada (`d`)
+        assert " l\n" not in flujo.replace(" l ", " l\n") or "[1.5 1.5] 0 d" not in flujo
+        assert "[1.5 1.5] 0 d" not in flujo
+        # Ningun rectangulo arranca a la izquierda o debajo de la tarjeta
+        for m in re.finditer(r"(-?\d+\.?\d*) (-?\d+\.?\d*) (-?\d+\.?\d*) (-?\d+\.?\d*) re", flujo):
+            x, y, ancho, alto = (float(v) for v in m.groups())
+            assert x >= -0.01 and y >= -0.01
+            assert x + ancho <= carnet_staff.ANCHO + 0.01
+            assert y + alto <= carnet_staff.ALTO + 0.01
+    textos = [t for t, _c, _x, _y in _textos(contenido)]
+    assert not any("Recortar" in t for t in textos)
+
+
+def test_el_digital_lleva_el_mismo_contenido_que_el_impreso():
+    contenido = carnet_staff.construir_pdf_digital([carnet()]).getvalue()
+    delante = [t for t, _c, _x, _y in _textos(contenido, 0)]
+    detras = [t for t, _c, _x, _y in _textos(contenido, 1)]
+    assert "Ana" in delante and "Gómez" in delante and "STAFF" in delante
+    assert "STF-A7K2-M9P4" in detras and "Escanear para verificar" in detras
+
+
+def test_el_digital_con_dos_carnets_saca_cuatro_paginas():
+    contenido = carnet_staff.construir_pdf_digital([carnet(), carnet(nombre="Luis")]).getvalue()
+    assert len(_paginas(contenido)) == 4
+
+
+def test_el_impreso_sigue_con_sus_marcas_de_corte():
+    """La tanda del panel no cambia: se imprime, se recorta y se dobla."""
+    contenido = carnet_staff.construir_pdf([carnet()]).getvalue()
+    flujo = _paginas(contenido)[0].get_contents().get_data().decode("latin-1")
+    assert "[1.5 1.5] 0 d" in flujo
+    assert any("Recortar" in t for t, _c, _x, _y in _textos(contenido))

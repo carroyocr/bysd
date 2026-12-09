@@ -11,6 +11,7 @@ arranca sin el: es preferible un fallo visible al desplegar que un panel
 abierto sin que nadie se entere.
 """
 import os
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Optional
 
 import jwt
@@ -67,6 +68,12 @@ SECRET_KEY = _load_secret()
 # PLAN_CUENTA_UNICA.md, fase 5.
 ATHLETE_SECRET_KEY = SECRET_KEY + "-athletes"
 
+# Enlaces firmados de un solo fin (bajar el pase de Wallet del carnet, por
+# ejemplo): el telefono los abre sin cabecera de autorizacion, asi que el
+# permiso viaja en la propia direccion. Se firman con una clave derivada para
+# que ninguno valga jamas como sesion, aunque alguien lo pegue en `Authorization`.
+ENLACES_KEY = SECRET_KEY + "-enlaces"
+
 # Los tres roles de una cuenta. Viven aqui, y no en `services.cuentas`, porque
 # ese modulo importa de este: ponerlos alli haria el circulo.
 FAN = "fan"
@@ -92,6 +99,34 @@ def decode_admin_token(token: str) -> dict:
 
 def encode_admin_token(payload: dict) -> str:
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def firmar_enlace(fin: str, datos: dict, minutos: int) -> str:
+    """Un token corto para una direccion que se abre sin sesion.
+
+    `fin` dice para que sirve y se comprueba al leerlo: el enlace del pase de
+    Wallet no abre nada mas. Caduca en `minutos`.
+    """
+    payload = {
+        **datos,
+        "fin": fin,
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=minutos),
+    }
+    return jwt.encode(payload, ENLACES_KEY, algorithm=ALGORITHM)
+
+
+def leer_enlace(fin: str, token: str) -> dict:
+    """Lo que lleva dentro un enlace firmado con `firmar_enlace`, si es de ese
+    fin y no ha caducado; si no, 401."""
+    try:
+        payload = jwt.decode(token, ENLACES_KEY, algorithms=[ALGORITHM])
+    except jwt.ExpiredSignatureError:
+        raise HTTPException(status_code=401, detail="El enlace caducó. Vuelve a pedirlo desde tu perfil.")
+    except jwt.InvalidTokenError:
+        raise HTTPException(status_code=401, detail="Enlace no válido")
+    if payload.get("fin") != fin:
+        raise HTTPException(status_code=401, detail="Enlace no válido")
+    return payload
 
 
 def normalizar_payload(payload: dict) -> dict:

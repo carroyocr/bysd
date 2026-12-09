@@ -67,6 +67,13 @@ def esta_configurado() -> bool:
     return _OAUTH is not None or _CUENTA is not None
 
 
+def cuenta_de_servicio() -> Optional[dict]:
+    """La cuenta de servicio del proyecto (`client_email`, `private_key`...),
+    o None. La usa quien firma algo en nombre del proyecto sin pasar por un
+    access token, como el enlace de Google Wallet."""
+    return _CUENTA
+
+
 def por_oauth() -> bool:
     """True si el backend escribe como una cuenta de Google de la organizacion."""
     return _OAUTH is not None

@@ -10,6 +10,14 @@ carnet es bueno. Va con un codigo al azar guardado en el registro
 (`carnet_codigo`), no con el correo ni con un numero correlativo: asi nadie
 puede ir probando numeros para sacar la lista del staff. Esa pagina solo dice
 nombre, puesto y evento; los datos medicos se quedan en el carnet impreso.
+
+El voluntario tiene el suyo de tres formas: el PDF digital (una cara por
+pagina, sin marcas de corte), el pase de Apple Wallet y el de Google Wallet.
+Los dos pases se arman en `services/wallet_pass.py` y solo se ofrecen si estan
+configurados. El `.pkpass` se sirve por una direccion publica con un enlace
+firmado de pocos minutos (`auth.firmar_enlace`), porque el telefono lo abre
+como una pagina mas, sin cabecera de autorizacion, y es asi como iOS lo manda
+a Wallet. La tanda del panel sigue siendo la de imprenta, con sus marcas.
 """
 import logging
 import secrets
@@ -17,10 +25,10 @@ from collections import Counter
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 
 from routes.staff_account import equipo_con_correo_demostrado
-from services import carnet_staff, marca, rate_limit, races
+from services import auth, carnet_staff, marca, rate_limit, races, wallet_pass
 from services.auth import require_permission
 from services.env_utils import get_env
 
@@ -35,6 +43,10 @@ ALFABETO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 LARGO_CODIGO = 8
 
 ACTIVO = {"status": {"$ne": "cancelled"}}
+
+# El enlace del .pkpass vale estos minutos: lo justo para que el telefono lo abra
+FIN_ENLACE_WALLET = "carnet_wallet"
+MINUTOS_ENLACE_WALLET = 15
 
 
 def _numero(codigo: str) -> str:
@@ -121,6 +133,10 @@ async def _armar_carnets(db, registros: list) -> list:
             "url_verificacion": f"{SITIO}/staff/verificar/{codigo}",
             "presenting_logo": marcas[race_code],
             "presenting_etiqueta": marca.ETIQUETA if marcas[race_code] else "",
+            # Para los pases de Wallet: el codigo es el numero de serie y la
+            # carrera, la clase del pase
+            "codigo": codigo,
+            "race_code": race_code,
         })
     return carnets
 
@@ -136,16 +152,10 @@ def _pdf(carnets: list, nombre_archivo: str, titulo: str) -> StreamingResponse:
 # ==================== EL SUYO ====================
 
 
-@router.get("/mi-perfil/carnet")
-async def mi_carnet(payload: dict = Depends(equipo_con_correo_demostrado)):
-    """El carnet de quien lo pide, uno por cada evento en que trabaja.
-
-    Solo los de su edicion mas reciente: si ya fue voluntario el ano pasado,
-    ese carnet no le sirve de nada.
-    """
-    from server import db
-
-    email = (payload.get("username") or "").lower()
+async def _registros_propios(db, email: str) -> list:
+    """Los registros de los que sale el carnet de quien lo pide: uno por cada
+    evento en que trabaja, y solo de su edicion mas reciente: si ya fue
+    voluntario el ano pasado, ese carnet no le sirve de nada."""
     registros = await db.volunteer_registrations.find(
         {"email": email, **ACTIVO}
     ).sort("created_at", -1).to_list(20)
@@ -153,10 +163,93 @@ async def mi_carnet(payload: dict = Depends(equipo_con_correo_demostrado)):
         raise HTTPException(status_code=404, detail="No tienes un registro de staff")
 
     edicion = registros[0].get("race_code")
-    registros = [r for r in _uno_por_evento(registros) if r.get("race_code") == edicion]
+    return [r for r in _uno_por_evento(registros) if r.get("race_code") == edicion]
 
+
+@router.get("/mi-perfil/carnet")
+async def mi_carnet(payload: dict = Depends(equipo_con_correo_demostrado)):
+    """El carnet digital de quien lo pide: una cara por pagina, al tamano de
+    la tarjeta, sin marcas de corte. Si trabaja en dos eventos, los dos."""
+    from server import db
+
+    email = (payload.get("username") or "").lower()
+    registros = await _registros_propios(db, email)
     carnets = await _armar_carnets(db, registros)
-    return _pdf(carnets, "carnet-staff.pdf", "Carnet de staff")
+    return StreamingResponse(
+        carnet_staff.construir_pdf_digital(carnets, "Carnet de staff"),
+        media_type="application/pdf",
+        headers={"Content-Disposition": 'attachment; filename="carnet-staff.pdf"'},
+    )
+
+
+@router.get("/mi-perfil/carnet/wallet")
+async def mi_carnet_en_wallet(payload: dict = Depends(equipo_con_correo_demostrado)):
+    """Como llevar el carnet en la billetera del telefono.
+
+    Devuelve que billeteras estan configuradas y, por cada carnet, la ruta del
+    `.pkpass` (relativa al backend, con un enlace firmado que caduca) y la
+    direccion «Guardar en Google Wallet». La web y la app pintan solo el boton
+    del sistema del telefono.
+    """
+    from server import db
+
+    email = (payload.get("username") or "").lower()
+    registros = await _registros_propios(db, email)
+    carnets = await _armar_carnets(db, registros)
+
+    apple = wallet_pass.apple_configurado()
+    google = wallet_pass.google_configurado()
+    pases = []
+    for carnet in carnets:
+        pase = {"evento": carnet["evento"], "numero": carnet["numero"], "apple_pkpass": None, "google_url": None}
+        if apple:
+            token = auth.firmar_enlace(
+                FIN_ENLACE_WALLET, {"email": email, "codigo": carnet["codigo"]}, MINUTOS_ENLACE_WALLET
+            )
+            pase["apple_pkpass"] = f"/api/staff/carnet/wallet/{token}.pkpass"
+        if google:
+            try:
+                pase["google_url"] = wallet_pass.enlace_google(carnet, carnet["codigo"])
+            except Exception as e:  # una clave mal pegada no debe tumbar el perfil
+                logger.error(f"No se pudo armar el enlace de Google Wallet: {e}")
+        pases.append(pase)
+
+    return {"apple": apple, "google": google, "pases": pases}
+
+
+@router.get("/carnet/wallet/{token}.pkpass")
+async def descargar_pkpass(token: str, request: Request = None):
+    """El `.pkpass` de un carnet, por el enlace firmado que da `mi_carnet_en_wallet`.
+
+    Publica a proposito: el telefono abre la direccion sin sesion y, por el
+    tipo de contenido, iOS la manda a Wallet. El enlace solo abre este carnet
+    y caduca en minutos.
+    """
+    from server import db
+
+    rate_limit.comprobar(
+        "pkpass",
+        rate_limit.ip_cliente(request),
+        limite=30,
+        ventana_segundos=300,
+        mensaje="Demasiadas descargas. Espera un momento.",
+    )
+    if not wallet_pass.apple_configurado():
+        raise HTTPException(status_code=404, detail="Apple Wallet no está disponible")
+
+    datos = auth.leer_enlace(FIN_ENLACE_WALLET, token)
+    registro = await db.volunteer_registrations.find_one(
+        {"carnet_codigo": datos.get("codigo"), "email": datos.get("email"), **ACTIVO}
+    )
+    if not registro:
+        raise HTTPException(status_code=404, detail="Carnet no encontrado")
+
+    carnet = (await _armar_carnets(db, [registro]))[0]
+    return Response(
+        wallet_pass.pkpass(carnet, carnet["codigo"]),
+        media_type="application/vnd.apple.pkpass",
+        headers={"Content-Disposition": 'attachment; filename="carnet-staff.pkpass"'},
+    )
 
 
 # ==================== LA TANDA DEL PANEL ====================
