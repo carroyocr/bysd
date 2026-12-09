@@ -27,6 +27,7 @@ import UserManagement from '../components/UserManagement';
 import EmailTemplatesManagement from '../components/EmailTemplatesManagement';
 import ClaimedResultsManagement from '../components/ClaimedResultsManagement';
 import AthleteProfilesManagement from '../components/AthleteProfilesManagement';
+import InscripcionExtemporaneaManagement from '../components/InscripcionExtemporaneaManagement';
 import EmailComposer from '../components/EmailComposer';
 import WhatsAppComposer from '../components/WhatsAppComposer';
 import TshirtManagement from '../components/TshirtManagement';
@@ -82,6 +83,7 @@ const TAB_PERMISSIONS = {
   'emails': ['email-templates', 'emails'],
   'results-2026': ['results-2026', 'athletes'],
   'athlete-profiles': ['athlete-profiles', 'athletes'],
+  'inscripcion-extemporanea': ['inscripcion-extemporanea', 'athletes'],
   'email-composer': ['email-composer', 'emails'],
   'whatsapp': ['whatsapp', 'emails'],
   // La lista de espectadores sirve para escribirles: va con comunicaciones.
@@ -121,6 +123,7 @@ const ADMIN_SECTIONS = [
     items: [
       { id: 'registrations', label: 'Inscripciones', icon: UserPlus },
       { id: 'athlete-profiles', label: 'Perfiles', icon: Users },
+      { id: 'inscripcion-extemporanea', label: 'Inscripción Extemporánea', icon: CalendarClock },
       { id: 'results-2026', label: 'Resultados', icon: Trophy },
       { id: 'seleccionados', label: 'Seleccionados', icon: Medal },
       { id: 'dorsales', label: 'Dorsales', icon: Ticket },
@@ -202,6 +205,7 @@ const TAB_VIEWS = {
   'espectadores': () => <EspectadoresManagement />,
   'registrations': () => <PreRegistrationManagement />,
   'athlete-profiles': () => <AthleteProfilesManagement />,
+  'inscripcion-extemporanea': () => <InscripcionExtemporaneaManagement />,
   'results-2026': () => <ClaimedResultsManagement />,
   'seleccionados': () => <SeleccionadosManagement />,
   'dorsales': () => <DorsalesManagement />,

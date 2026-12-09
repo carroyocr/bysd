@@ -22,6 +22,12 @@ Tres reglas:
   atleta al inscribirse.
 
 Con el boton encendido las excepciones no pintan nada: todo el mundo puede.
+
+La excepcion es **de una carrera**: desde Atletas -> Inscripcion Extemporanea
+la organizacion elige el correo y la carrera. `my-races` enseña la de la
+carrera publicada en `inscripcion` (lo que leen las apps instaladas) y las de
+las demas carreras en `inscripciones_habilitadas` (`otras_habilitadas`), que
+la web pinta como una tarjeta de «Inscribirme» por carrera.
 """
 import re
 from datetime import datetime, timezone
@@ -86,6 +92,47 @@ async def estado_para(database, carrera: Optional[dict], email: str) -> dict:
         return {"race_code": carrera.get("code"), "habilitada": True, "por_excepcion": False}
     excepcion = await tiene_excepcion(database, carrera.get("code"), email)
     return {"race_code": carrera.get("code"), "habilitada": excepcion, "por_excepcion": excepcion}
+
+
+async def otras_habilitadas(database, email: str, excluir: Optional[str] = None) -> list:
+    """Las carreras, fuera de la publicada, en las que este correo puede inscribirse.
+
+    Son las que tienen una excepcion a su nombre (o el boton encendido no
+    cuenta: una carrera abierta a todos que no es la publicada no se ofrece
+    desde el perfil). Quedan fuera la carrera publicada (`excluir`, que va en
+    `inscripcion`), las cerradas y aquellas en las que ya esta inscrito.
+    """
+    correo = normalizar(email)
+    if not correo:
+        return []
+    codigos = [
+        e["race_code"]
+        async for e in database[COLECCION].find({"email": correo}, {"race_code": 1})
+        if e.get("race_code") and e["race_code"] != excluir
+    ]
+    if not codigos:
+        return []
+    inscritas = {
+        r["race_code"]
+        async for r in database.registrations.find(
+            {"race_code": {"$in": codigos}, "email": correo, **bajas.ACTIVA}, {"race_code": 1}
+        )
+    }
+    cursor = database.race_configurations.find(
+        {"code": {"$in": codigos}},
+        {"_id": 0, "code": 1, "name": 1, "date": 1, "registration_cost": 1, "estado": 1, "is_legacy": 1},
+    ).sort("date", 1)
+    return [
+        {
+            "race_code": c["code"],
+            "name": c.get("name", ""),
+            "date": c.get("date"),
+            "registration_cost": c.get("registration_cost"),
+            "por_excepcion": True,
+        }
+        async for c in cursor
+        if c.get("estado") != "cerrada" and not c.get("is_legacy") and c["code"] not in inscritas
+    ]
 
 
 async def exigir_habilitada(database, carrera: Optional[dict], email: str) -> None:
