@@ -27,11 +27,12 @@ con la cuenta de desarrollador de la organizacion (la misma de la app):
 Luego, en el Mac:
 
     cd backend
-    .venv/bin/python scripts/apple_wallet_json.py pass.p12 AppleWWDRCAG4.cer
+    .venv/bin/python scripts/apple_wallet_json.py pass.p12 AppleWWDRCAG4.cer ~/Proyectos/bysd-secretos/apple-wallet.json
 
 Pide la contrasena del .p12 y el Team ID y escribe el JSON para la variable
-APPLE_WALLET_JSON (dashboard de Render -> Environment, en una sola linea).
-Guardalo tambien en ~/Proyectos/bysd-secretos/. No va al repositorio.
+APPLE_WALLET_JSON (dashboard de Render -> Environment, en una sola linea). Con
+el tercer argumento lo guarda ademas en ese archivo, solo legible por ti, que
+es la copia de ~/Proyectos/bysd-secretos/. No va al repositorio.
 
 El certificado del Pass Type ID caduca al ano: cuando venza, repite desde el
 paso 2 y cambia la variable. Los pases ya guardados en los telefonos siguen
@@ -55,9 +56,10 @@ def _leer_cer(ruta: Path) -> x509.Certificate:
 
 
 def main():
-    if len(sys.argv) != 3:
-        sys.exit("Uso: apple_wallet_json.py <certificado.p12> <AppleWWDRCA.cer>")
+    if len(sys.argv) not in (3, 4):
+        sys.exit("Uso: apple_wallet_json.py <certificado.p12> <AppleWWDRCA.cer> [salida.json]")
     ruta_p12, ruta_wwdr = Path(sys.argv[1]), Path(sys.argv[2])
+    ruta_salida = Path(sys.argv[3]).expanduser() if len(sys.argv) == 4 else None
     if not ruta_p12.exists() or not ruta_wwdr.exists():
         sys.exit("No encuentro alguno de los dos archivos.")
 
@@ -97,8 +99,13 @@ def main():
     }
     print(f"\nPass Type ID: {pass_type_id}")
     print(f"Caduca:       {certificado.not_valid_after_utc:%Y-%m-%d}")
+    linea = json.dumps(salida)
+    if ruta_salida:
+        ruta_salida.write_text(linea)
+        ruta_salida.chmod(0o600)
+        print(f"Guardado en: {ruta_salida}")
     print("\nAPPLE_WALLET_JSON (una sola linea):\n")
-    print(json.dumps(salida))
+    print(linea)
 
 
 if __name__ == "__main__":
