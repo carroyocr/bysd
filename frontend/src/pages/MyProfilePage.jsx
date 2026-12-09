@@ -117,6 +117,11 @@ export default function MyProfilePage() {
   // Dashboard state
   const [myRaces, setMyRaces] = useState([]);
   const [inscripcion, setInscripcion] = useState(null);
+  // Otras carreras (fuera de la publicada) en las que la organización le
+  // habilitó la inscripción (Atletas → Inscripción Extemporánea), y cuál de
+  // ellas está rellenando ahora; null es la carrera publicada.
+  const [inscripcionesHabilitadas, setInscripcionesHabilitadas] = useState([]);
+  const [carreraExtra, setCarreraExtra] = useState(null);
   const [raceHistory, setRaceHistory] = useState([]);
   const [activeTab, setActiveTab] = useState('profile');
   const [editMode, setEditMode] = useState(false);
@@ -195,6 +200,7 @@ export default function MyProfilePage() {
       // Si este atleta puede inscribirse hoy: con el botón encendido para todos,
       // o porque la organización le habilitó la inscripción a él en concreto.
       setInscripcion(data.inscripcion || null);
+      setInscripcionesHabilitadas(data.inscripciones_habilitadas || []);
     }
   };
 
@@ -476,7 +482,7 @@ export default function MyProfilePage() {
     setInscribing(true);
     try {
       const payload = {
-        race_code: config?.code || 'BYSD-2027',
+        race_code: carreraExtra?.race_code || config?.code || 'BYSD-2027',
         motivacion: inscriptionData.motivacion,
         anos_experiencia: inscriptionData.anos_experiencia ? parseInt(inscriptionData.anos_experiencia) : null,
         maxima_distancia_km: inscriptionData.maxima_distancia_km ? parseFloat(inscriptionData.maxima_distancia_km) : null,
@@ -489,6 +495,7 @@ export default function MyProfilePage() {
       if (ok) {
         toast.success(`Inscripcion realizada! BIB #${data.bib}`);
         setShowInscription(false);
+        setCarreraExtra(null);
         fetchMyRaces();
       } else { toast.error(data.detail || 'Error al inscribirse'); }
     } catch { toast.error('Error de conexion'); }
@@ -976,6 +983,11 @@ export default function MyProfilePage() {
     // El botón encendido abre a todos; apagado, solo a quien la organización
     // habilitó aparte (`inscripcion` sale de my-races y lo decide el backend).
     const puedeInscribirse = config?.show_preregistration !== false || inscripcion?.habilitada === true;
+    // El formulario sirve para la carrera publicada y para una habilitada aparte.
+    const carreraFormulario = carreraExtra || activeRace;
+    const costoFormulario = carreraExtra?.registration_cost
+      ? `RD$${carreraExtra.registration_cost.toLocaleString('es-DO')}`
+      : formattedCost;
     
     return (
       <PageContent>
@@ -1303,13 +1315,28 @@ export default function MyProfilePage() {
                 </Card>
               )}
 
+              {/* Otras carreras en las que la organizacion le habilito la inscripcion */}
+              {!showInscription && athlete.profile_complete && inscripcionesHabilitadas.map((c) => (
+                <Card key={c.race_code} className="bg-secondary border-border" data-testid={`inscripcion-habilitada-${c.race_code}`}>
+                  <CardContent className="p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-xl text-foreground">{c.name || c.race_code}</h3>
+                      <p className="text-muted-foreground text-sm">La organizacion habilito tu inscripcion a esta edicion</p>
+                    </div>
+                    <Button size="lg" onClick={() => { setCarreraExtra(c); setShowInscription(true); }} data-testid={`open-inscription-${c.race_code}`}>
+                      <Heart className="w-4 h-4 mr-2" /> Inscribirme
+                    </Button>
+                  </CardContent>
+                </Card>
+              ))}
+
               {/* Race inscription form */}
               {showInscription && (
                 <Card data-testid="inscription-form">
                   <CardHeader>
-                    <Button variant="ghost" size="sm" onClick={() => setShowInscription(false)} className="w-fit mb-2"><ArrowLeft className="w-4 h-4 mr-2" />Volver</Button>
+                    <Button variant="ghost" size="sm" onClick={() => { setShowInscription(false); setCarreraExtra(null); }} className="w-fit mb-2"><ArrowLeft className="w-4 h-4 mr-2" />Volver</Button>
                     <CardTitle className="flex items-center gap-2"><Heart className="w-5 h-5 text-primary" /> Inscripcion a Carrera</CardTitle>
-                    <CardDescription>Preguntas especificas del evento {activeRace?.name || ''}</CardDescription>
+                    <CardDescription>Preguntas especificas del evento {carreraFormulario?.name || ''}</CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-6">
                     {/* Info Banner - costo e instrucciones */}
@@ -1323,7 +1350,7 @@ export default function MyProfilePage() {
                           Cuatro (4) meses antes del evento, enviaremos un correo electrónico con las instrucciones para realizar el pago de la inscripción.
                         </p>
                         <p className="font-semibold text-lg text-foreground">
-                          El costo de la carrera sera de {formattedCost}.
+                          El costo de la carrera sera de {costoFormulario}.
                         </p>
                         <p>
                           A partir de la recepcion de ese correo, contaras con un plazo de <strong>treinta (30) dias</strong> para completar el pago correspondiente.

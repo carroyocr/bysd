@@ -11,7 +11,10 @@ organizacion puede dejar entrar a correos concretos sin volver a abrirla
   hoy y si es por excepcion;
 - que el panel (Atletas -> Perfiles, permiso `athletes`) habilite, liste y
   retire sobre la carrera publicada, sin duplicar y rechazando lo que no es un
-  correo, y que la lista no salga por la ficha publica de la carrera.
+  correo, y que la lista no salga por la ficha publica de la carrera;
+- que Atletas -> Inscripcion Extemporanea elija la carrera con `race_code`, y
+  que `my-races` enseñe las demas carreras habilitadas en
+  `inscripciones_habilitadas` para que la web pinte «Inscribirme» en cada una.
 
 Van contra una base de usar y tirar en el Mongo local:
 
@@ -100,20 +103,21 @@ async def _sesion(db, email=CORREO):
 PANEL = "Bearer " + encode_admin_token({"username": "admin@bysd.do", "is_admin": False, "permissions": ["athletes"]})
 
 
-def _habilitar(email):
-    return athletes.admin_habilitar_inscripcion(athletes.ExcepcionInscripcion(email=email), authorization=PANEL)
+def _habilitar(email, race_code=None):
+    return athletes.admin_habilitar_inscripcion(
+        athletes.ExcepcionInscripcion(email=email), race_code=race_code, authorization=PANEL)
 
 
-def _listar():
-    return athletes.admin_listar_inscripcion_excepciones(authorization=PANEL)
+def _listar(race_code=None):
+    return athletes.admin_listar_inscripcion_excepciones(race_code=race_code, authorization=PANEL)
 
 
-def _retirar(email):
-    return athletes.admin_retirar_inscripcion_excepcion(email=email, authorization=PANEL)
+def _retirar(email, race_code=None):
+    return athletes.admin_retirar_inscripcion_excepcion(email=email, race_code=race_code, authorization=PANEL)
 
 
-def _inscribirse(sesion):
-    return athletes.register_for_race(athletes.RaceRegistrationRequest(race_code=CARRERA), authorization=sesion)
+def _inscribirse(sesion, race_code=CARRERA):
+    return athletes.register_for_race(athletes.RaceRegistrationRequest(race_code=race_code), authorization=sesion)
 
 
 # ==================== La regla ====================
@@ -231,6 +235,73 @@ def test_el_panel_trabaja_sobre_la_carrera_publicada_y_exige_el_permiso(monkeypa
         with pytest.raises(HTTPException) as error:
             await athletes.admin_listar_inscripcion_excepciones(authorization=sin_permiso)
         assert error.value.status_code == 403
+    correr(caso, monkeypatch)
+
+
+# ==================== Inscripcion extemporanea: la carrera se elige ====================
+
+
+def test_inscripcion_extemporanea_elige_la_carrera_con_race_code(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_many([
+            _carrera(show_preregistration=False),
+            _carrera(code="BYSD-2028", name="Enero 2028", date="2028-01-22", is_active=False, show_preregistration=False),
+        ])
+        respuesta = await _habilitar(CORREO, race_code="bysd-2028")
+        assert respuesta["race_code"] == "BYSD-2028"
+        assert await db.inscripcion_excepciones.find_one({"race_code": "BYSD-2028", "email": CORREO.lower()})
+        assert await db.inscripcion_excepciones.find_one({"race_code": CARRERA}) is None
+
+        lista = await _listar(race_code="BYSD-2028")
+        assert lista["race_code"] == "BYSD-2028" and lista["race_name"] == "Enero 2028"
+        assert [x["email"] for x in lista["excepciones"]] == [CORREO.lower()]
+        # Sin race_code sigue siendo la publicada, que es lo que Perfiles espera.
+        assert (await _listar())["race_code"] == CARRERA
+        assert (await _listar())["excepciones"] == []
+
+        with pytest.raises(HTTPException) as error:
+            await _habilitar(CORREO, race_code="NO-EXISTE")
+        assert error.value.status_code == 404
+
+        # La excepcion deja inscribirse en esa carrera aunque no sea la publicada.
+        sesion = await _sesion(db)
+        with pytest.raises(HTTPException):
+            await _inscribirse(sesion)  # la publicada sigue cerrada para este correo
+        respuesta = await _inscribirse(sesion, race_code="BYSD-2028")
+        assert respuesta["success"] is True
+
+        assert await _retirar(CORREO, race_code="BYSD-2028")
+        with pytest.raises(HTTPException) as error:
+            await _retirar(CORREO)  # en la publicada nunca estuvo
+        assert error.value.status_code == 404
+    correr(caso, monkeypatch)
+
+
+def test_my_races_ensena_las_otras_carreras_habilitadas(monkeypatch):
+    async def caso(db):
+        await db.race_configurations.insert_many([
+            _carrera(show_preregistration=False),
+            _carrera(code="BYSD-2028", name="Enero 2028", date="2028-01-22", is_active=False,
+                     show_preregistration=False, registration_cost=4500),
+            _carrera(code="MUNDIAL-2026", name="Mundial", date="2026-10-17", is_active=False,
+                     estado="cerrada", show_preregistration=False),
+        ])
+        sesion = await _sesion(db)
+        assert (await athletes.get_my_races(authorization=sesion))["inscripciones_habilitadas"] == []
+
+        await inscripcion_excepciones.habilitar(db, "BYSD-2028", CORREO, por="admin")
+        await inscripcion_excepciones.habilitar(db, "MUNDIAL-2026", CORREO, por="admin")  # cerrada: no se ofrece
+        await inscripcion_excepciones.habilitar(db, CARRERA, CORREO, por="admin")  # la publicada va en `inscripcion`
+        respuesta = await athletes.get_my_races(authorization=sesion)
+        assert respuesta["inscripcion"]["habilitada"] is True
+        assert respuesta["inscripciones_habilitadas"] == [{
+            "race_code": "BYSD-2028", "name": "Enero 2028", "date": "2028-01-22",
+            "registration_cost": 4500, "por_excepcion": True,
+        }]
+
+        # Una vez inscrito, la tarjeta desaparece.
+        await _inscribirse(sesion, race_code="BYSD-2028")
+        assert (await athletes.get_my_races(authorization=sesion))["inscripciones_habilitadas"] == []
     correr(caso, monkeypatch)
 
 
