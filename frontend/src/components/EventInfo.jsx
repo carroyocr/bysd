@@ -4,6 +4,7 @@ import { useRaceConfig } from '../contexts/RaceConfigContext';
 import FotoAlbum from './FotoAlbum';
 import useAlbum from '../lib/useAlbum';
 import { FOTOS_EVENTO, resolverFotos } from '../content/portada';
+import { formatearHora, ventanaCheckIn } from '../lib/horaSalida';
 
 // Pagina del evento en el rediseño editorial (oct-2026): los cuatro datos van
 // en columnas separadas por filetes, sin tarjetas, y la explicacion del
@@ -14,8 +15,12 @@ const Eyebrow = ({ children }) => (
 );
 
 export default function EventInfo() {
-  const { getShortDate, raceName, raceLocation } = useRaceConfig();
+  const { getShortDate, raceName, raceLocation, raceTime } = useRaceConfig();
   const fotos = resolverFotos(useAlbum(), FOTOS_EVENTO);
+  // La hora es la de la ficha de la carrera (la misma de la cuenta regresiva
+  // y de la app), no un texto fijo.
+  const horaSalida = formatearHora(raceTime);
+  const checkIn = ventanaCheckIn(raceTime);
 
   const infoCards = [
     {
@@ -23,9 +28,9 @@ export default function EventInfo() {
       title: 'Fecha y Hora',
       details: [
         getShortDate(),
-        'Check-in: 6:00 AM - 7:30 AM',
-        'Primera vuelta: 8:00 AM en punto',
-      ],
+        checkIn && `Check-in: ${checkIn.abre} - ${checkIn.cierra}`,
+        horaSalida && `Primera vuelta: ${horaSalida} en punto`,
+      ].filter(Boolean),
     },
     {
       icon: MapPin,
