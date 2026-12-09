@@ -37,6 +37,7 @@ LO_PROPIO = {
     ("POST", "/api/cuenta/cambiar-password"),
     ("GET", "/api/staff/mi-perfil"),
     ("GET", "/api/staff/mi-perfil/carnet"),
+    ("GET", "/api/staff/mi-perfil/carnet/wallet"),
     ("GET", "/api/staff/mi-perfil/turnos"),
     ("POST", "/api/staff/mi-perfil/turnos/{slot_id}/solicitar"),
     ("DELETE", "/api/staff/mi-perfil/turnos/{slot_id}/solicitud"),

@@ -1,13 +1,19 @@
-"""El carnet del staff, en hojas para imprimir, recortar y doblar.
+"""El carnet del staff, en dos formas: la tanda para imprimir y el digital.
 
-Cada carnet va con su anverso y su reverso uno al lado del otro, pegados por
-el lomo: se recorta el contorno por las marcas de corte y se dobla por la
-linea punteada del centro, con lo que las dos caras quedan espalda con
-espalda y listas para plastificar. Cuatro carnets por hoja carta apaisada.
+**Para imprimir** (`construir_pdf`): cada carnet va con su anverso y su reverso
+uno al lado del otro, pegados por el lomo: se recorta el contorno por las
+marcas de corte y se dobla por la linea punteada del centro, con lo que las dos
+caras quedan espalda con espalda y listas para plastificar. Cuatro carnets por
+hoja carta apaisada. Las franjas de color se pasan un poco del borde
+(sangrado): si el corte se desvia un milimetro no aparece un filo blanco. Por
+eso las marcas de corte arrancan algo mas afuera.
 
-Las franjas de color se pasan un poco del borde (sangrado): si el corte se
-desvia un milimetro no aparece un filo blanco. Por eso las marcas de corte
-arrancan algo mas afuera.
+**Digital** (`construir_pdf_digital`): el que se baja el voluntario a su
+telefono. La pagina es la tarjeta misma, una cara por pagina, sin sangrado ni
+marcas de corte ni instrucciones de recorte: en pantalla nada de eso tiene
+sentido y queda como un carnet de verdad, no como una hoja de imprenta. Las
+dos caras llevan el mismo diseno que el impreso, para que el que comprueba un
+carnet vea lo mismo en papel y en pantalla.
 
 Aqui no se habla con la base de datos: entran los carnets ya armados y sale
 el PDF, para poder probarlo sin levantar nada.
@@ -107,9 +113,10 @@ def _centrado(pdf, texto: str, cx: float, y: float, fuente: str, tamano: float, 
     pdf.drawCentredString(cx, y, texto)
 
 
-def _anverso(pdf, carnet: dict, x: float, y: float, logo):
+def _anverso(pdf, carnet: dict, x: float, y: float, logo, sangrado: float = SANGRADO):
     """Cara de delante. (x, y) es la esquina inferior izquierda; sangra por
-    arriba, por abajo y por la izquierda, que son bordes de corte."""
+    arriba, por abajo y por la izquierda, que son bordes de corte. En el
+    carnet digital el sangrado es cero: la pagina es la tarjeta."""
     cx = x + ANCHO / 2
     arriba = y + ALTO
     util = ANCHO - 6 * mm
@@ -117,7 +124,7 @@ def _anverso(pdf, carnet: dict, x: float, y: float, logo):
     # Encabezado con el logo
     alto_cabecera = 18 * mm
     pdf.setFillColor(OSCURO)
-    pdf.rect(x - SANGRADO, arriba - alto_cabecera, ANCHO + SANGRADO, alto_cabecera + SANGRADO, stroke=0, fill=1)
+    pdf.rect(x - sangrado, arriba - alto_cabecera, ANCHO + sangrado, alto_cabecera + sangrado, stroke=0, fill=1)
     lado_logo = 14 * mm
     if logo:
         pdf.drawImage(logo, x + 3 * mm, arriba - alto_cabecera + 2 * mm, lado_logo, lado_logo, mask="auto")
@@ -174,12 +181,12 @@ def _anverso(pdf, carnet: dict, x: float, y: float, logo):
 
     # Franja STAFF y, debajo, el evento
     pdf.setFillColor(OSCURO)
-    pdf.rect(x - SANGRADO, y - SANGRADO, ANCHO + SANGRADO, alto_evento + SANGRADO, stroke=0, fill=1)
+    pdf.rect(x - sangrado, y - sangrado, ANCHO + sangrado, alto_evento + sangrado, stroke=0, fill=1)
     pdf.setFillColor(GRIS_CLARO)
     _centrado(pdf, carnet.get("evento") or "", cx, y + 2.1 * mm, "Helvetica", 7, util, minimo=5.5)
 
     pdf.setFillColor(NARANJA)
-    pdf.rect(x - SANGRADO, y + alto_evento, ANCHO + SANGRADO, alto_staff, stroke=0, fill=1)
+    pdf.rect(x - sangrado, y + alto_evento, ANCHO + sangrado, alto_staff, stroke=0, fill=1)
     espacio = 6
     ancho_staff = pdf.stringWidth("STAFF", "Helvetica-Bold", 24) + espacio * 4
     # El espaciado entre letras se queda pegado al lienzo si no se aisla
@@ -193,7 +200,7 @@ def _anverso(pdf, carnet: dict, x: float, y: float, logo):
     pdf.restoreState()
 
 
-def _reverso(pdf, carnet: dict, x: float, y: float):
+def _reverso(pdf, carnet: dict, x: float, y: float, sangrado: float = SANGRADO):
     """Cara de atras. Sangra por arriba, por abajo y por la derecha."""
     cx = x + ANCHO / 2
     arriba = y + ALTO
@@ -201,7 +208,7 @@ def _reverso(pdf, carnet: dict, x: float, y: float):
     util = ANCHO - 10 * mm
 
     pdf.setFillColor(NARANJA)
-    pdf.rect(x, arriba - 3 * mm, ANCHO + SANGRADO, 3 * mm + SANGRADO, stroke=0, fill=1)
+    pdf.rect(x, arriba - 3 * mm, ANCHO + sangrado, 3 * mm + sangrado, stroke=0, fill=1)
 
     # 21 mm son 0.6 mm por modulo con esta direccion: de sobra para un telefono
     # a un palmo, y deja sitio abajo para la marca que presenta la carrera.
@@ -259,7 +266,7 @@ def _reverso(pdf, carnet: dict, x: float, y: float):
     pdf.drawCentredString(cx, linea_aviso, "Personal e intransferible · portarlo visible")
 
     pdf.setFillColor(OSCURO)
-    pdf.rect(x, y - SANGRADO, ANCHO + SANGRADO, alto_pie + SANGRADO, stroke=0, fill=1)
+    pdf.rect(x, y - sangrado, ANCHO + sangrado, alto_pie + sangrado, stroke=0, fill=1)
     pdf.setFillColor(GRIS_CLARO)
     pdf.setFont("Helvetica", 7)
     pdf.drawCentredString(cx, y + 2.1 * mm, SITIO)
@@ -335,6 +342,36 @@ def construir_pdf(carnets: list, titulo: str = "Carnets de staff") -> io.BytesIO
         _anverso(pdf, carnet, x, y, logo)
         _reverso(pdf, carnet, x + ANCHO, y)
         _marcas_de_corte(pdf, x, y)
+
+    pdf.save()
+    memoria.seek(0)
+    return memoria
+
+
+def construir_pdf_digital(carnets: list, titulo: str = "Carnet de staff") -> io.BytesIO:
+    """El carnet para llevar en el telefono: una cara por pagina, al tamano
+    de la tarjeta, sin sangrado ni marcas de corte.
+
+    Recibe los mismos dicts que `construir_pdf`. Con varios carnets (quien
+    trabaja en la carrera y en el campeonato) salen uno tras otro, anverso y
+    reverso de cada uno.
+    """
+    memoria = io.BytesIO()
+    pdf = canvas.Canvas(memoria, pagesize=(ANCHO, ALTO))
+    pdf.setTitle(titulo)
+    logo = _logo()
+
+    if not carnets:
+        pdf.setFillColor(GRIS)
+        pdf.setFont("Helvetica", 8)
+        pdf.drawCentredString(ANCHO / 2, ALTO / 2, "No hay carnet que mostrar")
+
+    for indice, carnet in enumerate(carnets):
+        if indice:
+            pdf.showPage()
+        _anverso(pdf, carnet, 0, 0, logo, sangrado=0)
+        pdf.showPage()
+        _reverso(pdf, carnet, 0, 0, sangrado=0)
 
     pdf.save()
     memoria.seek(0)

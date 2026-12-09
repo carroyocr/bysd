@@ -2,10 +2,11 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   User, CalendarClock, Loader2, Droplet, HeartPulse, TriangleAlert, Phone, MapPin, Bell,
-  Check, ChevronDown, X, IdCard, MailCheck, LogIn, Pencil, Plus, CircleCheck, Lock,
+  Check, ChevronDown, X, IdCard, MailCheck, LogIn, Pencil, Plus, CircleCheck, Lock, Wallet,
 } from 'lucide-react';
 import { API, authJson } from '../liveApi';
-import { guardarArchivo } from '../../lib/nativeExport';
+import { guardarArchivo, openExternal } from '../../lib/nativeExport';
+import { sistemaMovil } from '../../lib/platform';
 import { useLiveTheme } from '../liveTheme';
 import { Screen } from '../LiveApp';
 import { registrarStaff } from '../push';
@@ -673,8 +674,12 @@ export default function StaffPerfilScreen() {
   const [tab, setTab] = useState('datos');
   const [bajandoCarnet, setBajandoCarnet] = useState(false);
   const [errorCarnet, setErrorCarnet] = useState(null);
+  // Las billeteras configuradas y, por carnet, su enlace (null mientras carga)
+  const [wallet, setWallet] = useState(null);
+  const sistema = sistemaMovil();
 
-  // El carnet para imprimir: anverso y reverso con sus marcas de corte.
+  // El carnet digital: una cara por página, sin marcas de corte. Se guarda o
+  // se comparte por la hoja del sistema.
   const descargarCarnet = async () => {
     setBajandoCarnet(true);
     setErrorCarnet(null);
@@ -691,6 +696,31 @@ export default function StaffPerfilScreen() {
     }
   };
 
+  /**
+   * El carnet en la billetera del teléfono. El .pkpass se abre en el
+   * navegador del sistema (Browser), que por el tipo de contenido lo manda a
+   * Apple Wallet; en Android se abre la dirección «Guardar en Google Wallet».
+   * El enlace de Apple caduca en minutos, así que se pide fresco al pulsar.
+   */
+  const pedirWallet = useCallback(async () => {
+    const { ok, data } = await authJson('GET', '/api/staff/mi-perfil/carnet/wallet', { token: token() });
+    return ok ? data : null;
+  }, []);
+
+  const abrirWallet = async (pase) => {
+    setErrorCarnet(null);
+    try {
+      if (sistema === 'android') {
+        await openExternal(pase.google_url);
+        return;
+      }
+      const fresco = ((await pedirWallet())?.pases || []).find((x) => x.numero === pase.numero) || pase;
+      await openExternal(`${API}${fresco.apple_pkpass}`);
+    } catch {
+      setErrorCarnet('No se pudo abrir Wallet. Inténtalo de nuevo.');
+    }
+  };
+
   const cargarPerfil = useCallback(() => {
     const t = token();
     if (!t) { navigate('/live/login'); return; }
@@ -704,6 +734,15 @@ export default function StaffPerfilScreen() {
   }, [navigate]);
 
   useEffect(() => { cargarPerfil(); }, [cargarPerfil]);
+
+  // Las billeteras se consultan una vez que hay ficha: sin registro de
+  // voluntario no hay carnet que llevar.
+  useEffect(() => {
+    if (!datos?.perfil || !sistema) return undefined;
+    let vigente = true;
+    pedirWallet().then((d) => vigente && setWallet(d)).catch(() => vigente && setWallet(null));
+    return () => { vigente = false; };
+  }, [datos?.perfil, sistema, pedirWallet]);
 
   // La pestaña de turnos avisa de cómo quedan los asignados tras cada acción,
   // para que el aviso de «por confirmar» no se quede atrás.
@@ -864,19 +903,34 @@ export default function StaffPerfilScreen() {
                 <IdCard className="w-4 h-4 text-[#E77622]" /> Carnet de staff
               </h3>
               <p className={`text-xs leading-relaxed ${T.muted}`}>
-                Imprímelo, recórtalo por las marcas, dóblalo por la mitad y
-                llévalo visible durante el evento.
+                Llévalo en el teléfono y enséñalo en los accesos: el QR del
+                reverso confirma que eres del equipo.
               </p>
-              <button
-                onClick={descargarCarnet}
-                disabled={bajandoCarnet}
-                className={`flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg mt-3 w-fit ${T.actionChip}`}
-              >
-                {bajandoCarnet
-                  ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E77622]" />
-                  : <IdCard className="w-3.5 h-3.5 text-[#E77622]" />}
-                Descargar carnet (PDF)
-              </button>
+              <div className="flex flex-wrap gap-2 mt-3">
+                {(wallet?.pases || [])
+                  .filter((pase) => (sistema === 'ios' ? pase.apple_pkpass : sistema === 'android' && pase.google_url))
+                  .map((pase, _i, lista) => (
+                    <button
+                      key={pase.numero}
+                      onClick={() => abrirWallet(pase)}
+                      className={`flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg w-fit ${T.actionChip}`}
+                    >
+                      <Wallet className="w-3.5 h-3.5 text-[#E77622]" />
+                      {sistema === 'ios' ? 'Añadir a Apple Wallet' : 'Guardar en Google Wallet'}
+                      {lista.length > 1 ? ` · ${pase.evento}` : ''}
+                    </button>
+                  ))}
+                <button
+                  onClick={descargarCarnet}
+                  disabled={bajandoCarnet}
+                  className={`flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg w-fit ${T.actionChip}`}
+                >
+                  {bajandoCarnet
+                    ? <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E77622]" />
+                    : <IdCard className="w-3.5 h-3.5 text-[#E77622]" />}
+                  Descargar carnet (PDF)
+                </button>
+              </div>
               {errorCarnet && <p className="text-xs text-red-500 mt-2">{errorCarnet}</p>}
             </div>
           </>

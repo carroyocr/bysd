@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   LogIn, LogOut, Loader2, KeyRound, MailCheck, User, HeartPulse, CalendarClock,
-  MapPin, IdCard, Edit2, UserPlus, ArrowLeft, Save, CheckCircle2, X, Plus, ChevronDown, Lock,
+  MapPin, IdCard, Edit2, UserPlus, ArrowLeft, Save, CheckCircle2, X, Plus, ChevronDown, Lock, Wallet,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -10,6 +10,7 @@ import { Input } from '../components/ui/input';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs';
 import { guardarSesion, haySesion, sesionFetch } from '../lib/sesion';
 import { cerrarSesionCuenta, entrar, reenviarCodigo, verificar } from '../lib/cuentaApi';
+import { sistemaMovil } from '../lib/platform';
 import { COUNTRIES } from '../data/countries';
 
 const API = process.env.REACT_APP_BACKEND_URL;
@@ -994,12 +995,74 @@ function TarjetaTurnos({ onAsignadosCambian }) {
   );
 }
 
+/**
+ * El carnet en la billetera del teléfono: Apple Wallet en el iPhone y Google
+ * Wallet en Android. Solo sale en el móvil y solo si la billetera está
+ * configurada en el backend; en el ordenador queda el PDF.
+ *
+ * El .pkpass no se baja con fetch: se abre la dirección en el propio
+ * navegador, que por el tipo de contenido lo manda a Wallet. Por eso el enlace
+ * va firmado y caduca en minutos, y se pide cada vez que se pulsa.
+ */
+function BotonesWallet() {
+  const sistema = sistemaMovil();
+  const [wallet, setWallet] = useState(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!sistema) return undefined;
+    let vigente = true;
+    sesionFetch(`${API}/api/staff/mi-perfil/carnet/wallet`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => vigente && setWallet(d))
+      .catch(() => vigente && setWallet(null));
+    return () => { vigente = false; };
+  }, [sistema]);
+
+  if (!sistema || !wallet) return null;
+  const pases = (wallet.pases || []).filter((pase) => (
+    sistema === 'ios' ? pase.apple_pkpass : pase.google_url
+  ));
+  if (!pases.length) return null;
+
+  const abrir = async (pase) => {
+    setError('');
+    if (sistema === 'android') {
+      window.location.href = pase.google_url;
+      return;
+    }
+    // El enlace del .pkpass caduca: se pide uno fresco por si la página llevaba rato abierta
+    try {
+      const r = await sesionFetch(`${API}/api/staff/mi-perfil/carnet/wallet`);
+      const d = r.ok ? await r.json() : null;
+      const fresco = (d?.pases || []).find((x) => x.numero === pase.numero) || pase;
+      window.location.href = `${API}${fresco.apple_pkpass}`;
+    } catch {
+      setError('No se pudo abrir Wallet. Inténtalo de nuevo.');
+    }
+  };
+
+  const texto = sistema === 'ios' ? 'Añadir a Apple Wallet' : 'Guardar en Google Wallet';
+  return (
+    <>
+      {pases.map((pase) => (
+        <Button key={pase.numero} onClick={() => abrir(pase)} data-testid="voluntario-wallet">
+          <Wallet className="w-4 h-4 mr-2" />
+          {texto}{pases.length > 1 ? ` · ${pase.evento}` : ''}
+        </Button>
+      ))}
+      {error && <p className="text-sm text-red-600">{error}</p>}
+    </>
+  );
+}
+
 function FichaVoluntario({ datos, onPerfil, onTurnos }) {
   const p = datos.perfil;
   const sinConfirmar = (datos.turnos || []).filter((t) => !t.confirmado).length;
   const [bajando, setBajando] = useState(false);
   const [errorCarnet, setErrorCarnet] = useState('');
 
+  // El carnet digital: una cara por página, sin marcas de corte.
   const descargarCarnet = async () => {
     setBajando(true);
     setErrorCarnet('');
@@ -1066,12 +1129,15 @@ function FichaVoluntario({ datos, onPerfil, onTurnos }) {
 
       {/* Fuera de las pestañas: el carnet vale para las tres. */}
       <div className="space-y-3">
-        <Button variant="outline" onClick={descargarCarnet} disabled={bajando}>
-          {bajando
-            ? <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-            : <IdCard className="w-4 h-4 mr-2" />}
-          Descargar mi carnet (PDF)
-        </Button>
+        <div className="flex flex-wrap gap-3">
+          <BotonesWallet />
+          <Button variant="outline" onClick={descargarCarnet} disabled={bajando}>
+            {bajando
+              ? <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              : <IdCard className="w-4 h-4 mr-2" />}
+            Descargar mi carnet (PDF)
+          </Button>
+        </div>
         {errorCarnet && <p className="text-sm text-red-600">{errorCarnet}</p>}
       </div>
     </>
