@@ -12,7 +12,7 @@ import html
 import logging
 import re
 
-from services import bajas, correo_turnos, cupos, inscripcion_excepciones, rate_limit
+from services import bajas, correo_turnos, cupos, inscripcion_excepciones, rate_limit, transferencias
 from services import races as carreras
 from services.auth import (
     ALGORITHM,
@@ -1176,7 +1176,14 @@ async def get_my_races(authorization: str = Header(None)):
     
     payload = await get_current_athlete(authorization)
     athlete_id = payload["athlete_id"]
-    
+
+    # Si alguien le transfirio un cupo en una carrera donde ya tiene
+    # inscripcion hecha por otro camino, se le aplica aqui
+    # (`services/transferencias.py`).
+    perfil = await database.athletes.find_one({"_id": ObjectId(athlete_id)}, {"email": 1})
+    if perfil and perfil.get("email"):
+        await transferencias.aplicar_pendientes(database, perfil["email"])
+
     # Get registrations linked to this athlete
     registrations = await database.registrations.find({
         "athlete_id": athlete_id
@@ -1193,10 +1200,18 @@ async def get_my_races(authorization: str = Header(None)):
     
     # Get race details for each registration
     result = []
+    transferidas = []
     cupos_por_carrera = {}
     for reg in registrations:
         race_code = reg.get("race_code")
         race_config = await database.race_configurations.find_one({"code": race_code})
+        # Las inscripciones cuyo cupo se transfirio van aparte: la web y la
+        # app nuevas las pintan como «Cupo transferido», y las apps ya
+        # instaladas, que no las conocen, no las ven (si no, enseñarian una
+        # inscripcion cancelada con el boton de subir comprobante).
+        if reg.get("transferencia"):
+            transferidas.append(transferencias.para_el_perfil(reg, race_config))
+            continue
         if race_code not in cupos_por_carrera:
             cupos_por_carrera[race_code] = await cupos.resumen(database, race_code, race_config)
         
@@ -1257,7 +1272,14 @@ async def get_my_races(authorization: str = Header(None)):
             ),
             "edit_token": edit_token,
             "laps_completed": reg.get("laps_completed", 0),
-            "is_active": race_config.get("is_active", False) if race_config else False
+            "is_active": race_config.get("is_active", False) if race_config else False,
+            # Transferencia de cupo (`services/transferencias.py`): si puede
+            # pasarle su cupo a otra persona y, si este cupo le llego asi, de quien.
+            "puede_transferir": transferencias.impedimento_para_transferir(reg, race_config) is None,
+            "transferido_de": (
+                {"nombre": reg["transferido_de"].get("nombre") or reg["transferido_de"].get("email")}
+                if reg.get("transferido_de") else None
+            ),
         })
     
     # Sort by race date, active races first
@@ -1277,7 +1299,13 @@ async def get_my_races(authorization: str = Header(None)):
         database, correo_atleta, excluir=(publica or {}).get("code")
     )
 
-    return {"races": result, "inscripcion": inscripcion, "inscripciones_habilitadas": otras}
+    return {
+        "races": result,
+        "inscripcion": inscripcion,
+        "inscripciones_habilitadas": otras,
+        "transferencias": transferidas,
+        "aviso_transferencia": transferencias.AVISO,
+    }
 
 
 @router.post("/register-race")
@@ -1320,7 +1348,12 @@ async def register_for_race(data: RaceRegistrationRequest, authorization: str = 
         )
     if existing:
         raise HTTPException(status_code=400, detail="Ya estás inscrito en esta carrera")
-    
+
+    # Si otro atleta le transfirio su cupo, entra con el: con su pago y su
+    # dorsal, sin lista de espera y sin pedirle pago por lo ya pagado
+    # (`services/transferencias.py`).
+    transferido = await transferencias.reclamar(database, data.race_code, athlete["email"])
+
     # Get next BIB number
     last_reg = await database.registrations.find_one(
         {"race_code": data.race_code},
@@ -1338,7 +1371,7 @@ async def register_for_race(data: RaceRegistrationRequest, authorization: str = 
     # inscripcion nueva entra directa y puede pagar. Solo va a lista de espera
     # cuando ya no queda ninguno.
     estado_cupos = await cupos.resumen(database, data.race_code, race)
-    is_waitlist = estado_cupos["para_pagar"] <= 0
+    is_waitlist = estado_cupos["para_pagar"] <= 0 and not transferido
     reg_status = "waitlist" if is_waitlist else "registered"
 
     # Create registration with profile data + event-specific fields
@@ -1382,9 +1415,25 @@ async def register_for_race(data: RaceRegistrationRequest, authorization: str = 
         "created_at": datetime.now(timezone.utc),
         "updated_at": datetime.now(timezone.utc)
     }
-    
-    await database.registrations.insert_one(registration_doc)
-    
+    if transferido:
+        registration_doc.update(transferido["campos"])
+
+    nueva = await database.registrations.insert_one(registration_doc)
+
+    if transferido:
+        await transferencias.anotar_destino(database, transferido["origen"], nueva.inserted_id)
+        import asyncio as _asyncio
+        _asyncio.create_task(_avisar_inscripcion_por_transferencia(
+            database, race, registration_doc, transferido["origen"]
+        ))
+        return {
+            "success": True,
+            "message": "Inscripción confirmada con el cupo que te transfirieron",
+            "waitlisted": False,
+            "transferido": True,
+            "bib": registration_doc.get("bib"),
+        }
+
     # Send confirmation email using existing template (or waitlist template if capacity reached)
     try:
         from services.template_email_service import send_email_with_template, build_race_data, build_athlete_data
@@ -1443,6 +1492,153 @@ async def register_for_race(data: RaceRegistrationRequest, authorization: str = 
 
 
 
+# ==================== TRANSFERENCIA DE CUPO ====================
+#
+# Quien tiene el cupo asegurado se lo pasa a otra persona por su correo
+# (`services/transferencias.py`). Su inscripcion queda cancelada y la otra
+# entra con el cupo, el dorsal y lo pagado.
+
+
+class TransferenciaCupoRequest(BaseModel):
+    email: str
+    # El perfil enseña antes el aviso (`transferencias.AVISO`); sin esto en
+    # true no se hace nada, para que nadie la dispare sin haberlo leido.
+    confirmo: bool = False
+
+
+async def _mi_inscripcion(database, registration_id: str, payload: dict) -> dict:
+    """La inscripcion, si es de quien llama. 404 si no existe, 403 si no es suya."""
+    from bson import ObjectId
+
+    try:
+        reg = await database.registrations.find_one({"_id": ObjectId(registration_id)})
+    except Exception:
+        reg = None
+    if not reg:
+        raise HTTPException(status_code=404, detail="Inscripción no encontrada")
+    perfil = await database.athletes.find_one({"_id": ObjectId(payload["athlete_id"])}, {"email": 1})
+    correo = inscripcion_excepciones.normalizar((perfil or {}).get("email"))
+    if reg.get("athlete_id") != payload["athlete_id"] and \
+            inscripcion_excepciones.normalizar(reg.get("email")) != correo:
+        raise HTTPException(status_code=403, detail="No autorizado")
+    return reg
+
+
+async def _enviar(database, plantilla: str, correo: str, registro: dict, carrera, extra: dict) -> None:
+    from services.template_email_service import (
+        send_email_with_template, build_race_data, build_athlete_data
+    )
+    await send_email_with_template(
+        db=database,
+        template_id=plantilla,
+        to_email=correo,
+        data={**build_race_data(carrera), **build_athlete_data(registro), **extra},
+    )
+
+
+async def _avisar_transferencia(database, origen: dict, carrera: dict, resultado: dict) -> None:
+    """Correo y push a las dos personas. Nunca deshace la transferencia."""
+    from routes.push import avisar_atleta
+    from services import correo_transferencia
+
+    correo_destino = resultado["email"]
+    nombre_origen = transferencias.nombre_de(origen) or origen.get("email")
+    destino = await database.registrations.find_one(
+        {"race_code": origen["race_code"], "email": correo_destino}, sort=[("created_at", -1)]
+    )
+    nombre_destino = (transferencias.nombre_de(destino) if destino else "") or correo_destino
+    costo = float((carrera or {}).get("registration_cost") or 0)
+    nombre_carrera = (carrera or {}).get("name") or origen["race_code"]
+
+    try:
+        await _enviar(database, "cupo_transferido_origen", origen.get("email"), origen, carrera, {
+            "transferencia_destino": nombre_destino,
+            "transferencia_detalle": correo_transferencia.detalle_para_el_origen(resultado["estado"]),
+        })
+    except Exception as e:
+        print(f"Error enviando cupo_transferido_origen a {origen.get('email')}: {e}")
+    try:
+        await _enviar(database, "cupo_transferido_destino", correo_destino, destino or {"email": correo_destino}, carrera, {
+            "transferencia_origen": nombre_origen,
+            "transferencia_detalle": correo_transferencia.detalle_para_el_destino(
+                resultado["estado"], resultado["tiene_perfil"], correo_destino,
+                transferencias.cupo_de(origen), costo, origen.get("bib"),
+            ),
+        })
+    except Exception as e:
+        print(f"Error enviando cupo_transferido_destino a {correo_destino}: {e}")
+
+    await avisar_atleta(
+        database, origen.get("email"), "Transferiste tu cupo",
+        f"Tu cupo en {nombre_carrera} pasa a {nombre_destino}.", {"tipo": "transferencia"},
+    )
+    await avisar_atleta(
+        database, correo_destino, "Te transfirieron un cupo",
+        (f"{nombre_origen} te transfirió su cupo en {nombre_carrera}."
+         + ("" if resultado["estado"] == transferencias.APLICADA else " Inscríbete desde tu perfil.")),
+        {"tipo": "transferencia"},
+    )
+
+
+async def _avisar_inscripcion_por_transferencia(database, carrera, registro: dict, origen: dict) -> None:
+    from routes.push import avisar_atleta
+    from services import correo_transferencia
+
+    nombre_origen = transferencias.nombre_de(origen) or origen.get("email")
+    costo = float((carrera or {}).get("registration_cost") or 0)
+    nombre_carrera = (carrera or {}).get("name") or registro.get("race_code")
+    try:
+        await _enviar(database, "inscripcion_por_transferencia", registro.get("email"), registro, carrera, {
+            "transferencia_origen": nombre_origen,
+            "transferencia_detalle": correo_transferencia.lo_que_viene_con_el_cupo(registro, costo),
+        })
+    except Exception as e:
+        print(f"Error enviando inscripcion_por_transferencia a {registro.get('email')}: {e}")
+    await avisar_atleta(
+        database, origen.get("email"), "Se inscribió con tu cupo",
+        f"{transferencias.nombre_de(registro) or registro.get('email')} ya está inscrito en {nombre_carrera} con tu cupo.",
+        {"tipo": "transferencia"},
+    )
+
+
+@router.post("/transferir-cupo/{registration_id}")
+async def transferir_cupo(
+    registration_id: str, datos: TransferenciaCupoRequest, authorization: str = Header(None)
+):
+    """Transfiere el cupo de esta inscripcion al correo indicado."""
+    from server import db as database
+    import asyncio as _asyncio
+
+    payload = await get_current_athlete(authorization)
+    reg = await _mi_inscripcion(database, registration_id, payload)
+    if not datos.confirmo:
+        raise HTTPException(status_code=400, detail=transferencias.AVISO)
+    carrera = await database.race_configurations.find_one({"code": reg.get("race_code")})
+    resultado = await transferencias.transferir(database, reg, carrera, datos.email)
+    _asyncio.create_task(_avisar_transferencia(database, reg, carrera, resultado))
+
+    if resultado["estado"] == transferencias.APLICADA:
+        mensaje = f"Cupo transferido: {resultado['email']} ya tiene tu cupo."
+    elif resultado["tiene_perfil"]:
+        mensaje = (f"Cupo transferido. Le avisamos a {resultado['email']}: en cuanto se inscriba "
+                   "desde su perfil, el cupo es suyo.")
+    else:
+        mensaje = (f"Cupo transferido. Le avisamos a {resultado['email']}: tiene que crear su perfil "
+                   "con ese correo e inscribirse para quedarse con el cupo.")
+    return {"success": True, "message": mensaje, **resultado}
+
+
+@router.delete("/transferir-cupo/{registration_id}")
+async def anular_transferencia_de_cupo(registration_id: str, authorization: str = Header(None)):
+    """Anula una transferencia que la otra persona aun no ha reclamado."""
+    from server import db as database
+
+    payload = await get_current_athlete(authorization)
+    reg = await _mi_inscripcion(database, registration_id, payload)
+    await transferencias.anular(database, reg)
+    return {"success": True, "message": "Transferencia anulada: tu inscripción vuelve a estar como estaba."}
+
+
 @router.delete("/cancel-race/{registration_id}")
 async def cancel_race_registration(registration_id: str, authorization: str = Header(None)):
     """Cancel a race registration (only if no payment receipt uploaded)"""
@@ -1464,6 +1660,10 @@ async def cancel_race_registration(registration_id: str, authorization: str = He
     if reg.get("athlete_id") != athlete_id and reg.get("email") != payload.get("email"):
         raise HTTPException(status_code=403, detail="No autorizado")
     
+    # Un cupo transferido se anula desde «Cupo transferido», no se borra.
+    if reg.get("transferencia"):
+        raise HTTPException(status_code=400, detail="Esta inscripción transfirió su cupo")
+
     # Cannot cancel if payment receipt already uploaded
     if reg.get("payment_receipt"):
         raise HTTPException(status_code=400, detail="No puedes cancelar una inscripcion con comprobante de pago cargado")
@@ -2556,6 +2756,13 @@ async def admin_retirar_inscripcion_excepcion(
 
     _verify_admin_token(authorization)
     carrera = await _carrera_de_la_excepcion(database, race_code)
+    # Si la excepcion la abrio una transferencia de cupo que aun no se
+    # reclama, retirarla es anular la transferencia: el cupo vuelve a quien
+    # lo transfirio, en vez de quedar sin duenio.
+    if await transferencias.anular_hacia(database, carrera["code"], email):
+        await inscripcion_excepciones.retirar(database, carrera["code"], email)
+        return {"message": "Transferencia anulada: el cupo vuelve a quien lo transfirió",
+                "race_code": carrera["code"]}
     if not await inscripcion_excepciones.retirar(database, carrera["code"], email):
         raise HTTPException(status_code=404, detail="Ese correo no tenía la inscripción habilitada")
     return {"message": "Excepción retirada", "race_code": carrera["code"]}

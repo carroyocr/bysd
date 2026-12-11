@@ -45,6 +45,7 @@ LIMITE_POR_DEFECTO = 120
 CAMPOS = {
     "status": 1, "payment_status": 1, "inscripcion_cortesia": 1,
     "plazo_pago.estado": 1, "payment_receipt.status": 1, "compromiso_pago": 1,
+    "transferencia.estado": 1,
 }
 
 # El aviso, con las mismas palabras en el correo, en la web y en la app.
@@ -92,6 +93,10 @@ def en_revision(registro: dict) -> bool:
     return (registro.get("plazo_pago") or {}).get("estado") == plazos.PENDIENTE
 
 
+def _transferencia_pendiente(registro: dict) -> bool:
+    return ((registro or {}).get("transferencia") or {}).get("estado") == "pendiente"
+
+
 def contar(registros, limite: int) -> dict:
     """El estado de los cupos de una carrera a partir de sus inscripciones.
 
@@ -104,6 +109,13 @@ def contar(registros, limite: int) -> dict:
     asegurados = revision = por_confirmar = compromisos = 0
     for r in registros:
         if bajas.inactiva(r):
+            # Un cupo transferido que la otra persona aun no reclama sigue
+            # siendo de alguien (`services/transferencias.py`): la inscripcion
+            # cancelada lo guarda hasta que se aplique.
+            if _transferencia_pendiente(r) and asegurado(r):
+                asegurados += 1
+                if con_compromiso(r):
+                    compromisos += 1
             continue
         if asegurado(r):
             asegurados += 1
@@ -135,7 +147,9 @@ async def resumen(db, race_code: str, carrera: Optional[dict] = None) -> dict:
         )
     limite = (carrera or {}).get("max_participants") or LIMITE_POR_DEFECTO
     registros = await db["registrations"].find(
-        {"race_code": race_code, **bajas.ACTIVA}, CAMPOS
+        {"race_code": race_code,
+         "$or": [bajas.ACTIVA, {"transferencia.estado": "pendiente"}]},
+        CAMPOS,
     ).to_list(5000)
     return contar(registros, limite)
 

@@ -780,6 +780,68 @@ DEFAULT_TEMPLATES = [
         ),
     },
     {
+        "id": "cupo_transferido_origen",
+        "name": "Transferencia de cupo - a quien lo transfiere",
+        "description": (
+            "Se envía al atleta que transfiere su cupo desde su perfil: a quién se lo pasó, "
+            "que su inscripción quedó cancelada y, si la otra persona aún no se inscribe, "
+            "que puede anularla"
+        ),
+        "subject": "Transferiste tu cupo - {{race_name}}",
+        "category": "atletas",
+        "merge_sources": ["race", "athlete"],
+        "content": _correo(
+            e.h1("Transferiste tu cupo"),
+            e.p("Hola <strong>{{athlete_nombre_completo}}</strong>,"),
+            e.p("Tu cupo en <strong>{{race_name}}</strong> pasa a "
+                "<strong>{{transferencia_destino}}</strong> y tu inscripción queda cancelada."),
+            "{{transferencia_detalle}}",
+            e.boton("Ir a mi perfil", "{{frontend_url}}/mi-perfil"),
+            e.p("Si no fuiste tú quien hizo la transferencia, respóndenos a este correo cuanto antes.",
+                apagado=True),
+            e.nota(_PIE_CARRERA),
+        ),
+    },
+    {
+        "id": "cupo_transferido_destino",
+        "name": "Transferencia de cupo - a quien lo recibe",
+        "description": (
+            "Se envía a quien recibe un cupo transferido por otro atleta: si ya estaba inscrito "
+            "queda aplicado; si no, le explica que entre o cree su perfil con ese mismo correo "
+            "y se inscriba"
+        ),
+        "subject": "{{transferencia_origen}} te transfirió su cupo - {{race_name}}",
+        "category": "atletas",
+        "merge_sources": ["race", "athlete"],
+        "content": _correo(
+            e.h1("Tienes un cupo"),
+            e.p("Hola,"),
+            e.p("<strong>{{transferencia_origen}}</strong> te transfirió su cupo en "
+                "<strong>{{race_name}}</strong>."),
+            "{{transferencia_detalle}}",
+            e.boton("Ir a mi perfil", "{{frontend_url}}/mi-perfil"),
+            e.nota(_PIE_CARRERA),
+        ),
+    },
+    {
+        "id": "inscripcion_por_transferencia",
+        "name": "Transferencia de cupo - inscripción confirmada",
+        "description": "Se envía a quien se inscribe con un cupo que otro atleta le transfirió",
+        "subject": "Tu inscripción está confirmada - {{race_name}}",
+        "category": "atletas",
+        "merge_sources": ["race", "athlete"],
+        "content": _correo(
+            e.h1("Inscripción confirmada"),
+            e.p("Hola <strong>{{athlete_nombre_completo}}</strong>,"),
+            e.p("Te inscribiste en <strong>{{race_name}}</strong> con el cupo que te transfirió "
+                "<strong>{{transferencia_origen}}</strong>."),
+            e.linea("Tu dorsal", "{{athlete_bib}}"),
+            "{{transferencia_detalle}}",
+            e.boton("Ir a mi perfil", "{{frontend_url}}/mi-perfil"),
+            e.nota(_PIE_CARRERA),
+        ),
+    },
+    {
         "id": "athlete_cancellation",
         "name": "Confirmación de Cancelación - Atleta",
         "description": "Se envía cuando un atleta cancela su registro",

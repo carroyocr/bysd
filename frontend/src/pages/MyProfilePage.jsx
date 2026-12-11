@@ -6,7 +6,8 @@ import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Badge } from '../components/ui/badge';
-import { User, Mail, Lock, Eye, EyeOff, ArrowLeft, Trophy, Calendar, Search, CheckCircle, Loader2, Heart, Edit2, LogOut, Camera, Upload, AlertCircle, Info, ExternalLink, XCircle, MessageCircle, Unlink, GraduationCap, ChevronDown, CalendarClock } from 'lucide-react';
+import { User, Mail, Lock, Eye, EyeOff, ArrowLeft, Trophy, Calendar, Search, CheckCircle, Loader2, Heart, Edit2, LogOut, Camera, Upload, AlertCircle, Info, ExternalLink, XCircle, MessageCircle, Unlink, GraduationCap, ChevronDown, CalendarClock, ArrowRightLeft } from 'lucide-react';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '../components/ui/dialog';
 import { COUNTRIES } from '../data/countries';
 import { useRaceConfig } from '../contexts/RaceConfigContext';
 import CapacitacionesTab from '../components/CapacitacionesTab';
@@ -122,6 +123,15 @@ export default function MyProfilePage() {
   // ellas está rellenando ahora; null es la carrera publicada.
   const [inscripcionesHabilitadas, setInscripcionesHabilitadas] = useState([]);
   const [carreraExtra, setCarreraExtra] = useState(null);
+  // Transferencia de cupo: las inscripciones cuyo cupo pasó a otra persona,
+  // el aviso que se enseña antes de transferir, y el diálogo abierto (la
+  // inscripción, en qué paso va y el correo escrito).
+  const [transferencias, setTransferencias] = useState([]);
+  const [avisoTransferencia, setAvisoTransferencia] = useState('');
+  const [transferirRace, setTransferirRace] = useState(null);
+  const [transferPaso, setTransferPaso] = useState('aviso');
+  const [transferEmail, setTransferEmail] = useState('');
+  const [transfiriendo, setTransfiriendo] = useState(false);
   const [raceHistory, setRaceHistory] = useState([]);
   const [activeTab, setActiveTab] = useState('profile');
   const [editMode, setEditMode] = useState(false);
@@ -201,6 +211,8 @@ export default function MyProfilePage() {
       // o porque la organización le habilitó la inscripción a él en concreto.
       setInscripcion(data.inscripcion || null);
       setInscripcionesHabilitadas(data.inscripciones_habilitadas || []);
+      setTransferencias(data.transferencias || []);
+      setAvisoTransferencia(data.aviso_transferencia || '');
     }
   };
 
@@ -493,7 +505,7 @@ export default function MyProfilePage() {
       };
       const { ok, data } = await apiCall('POST', `${API_URL}/api/athletes/register-race`, payload);
       if (ok) {
-        toast.success(`Inscripcion realizada! BIB #${data.bib}`);
+        toast.success(data.transferido ? `${data.message}. BIB #${data.bib}` : `Inscripcion realizada! BIB #${data.bib}`);
         setShowInscription(false);
         setCarreraExtra(null);
         fetchMyRaces();
@@ -510,6 +522,36 @@ export default function MyProfilePage() {
       const { ok, data } = await apiCall('DELETE', `${API_URL}/api/athletes/cancel-race/${registrationId}`);
       if (ok) { toast.success('Inscripcion cancelada'); fetchMyRaces(); }
       else { toast.error(data.detail || 'Error al cancelar'); }
+    } catch { toast.error('Error de conexion'); }
+    finally { setLoading(false); }
+  };
+
+  // Transferir el cupo a otra persona: primero el aviso, luego el correo.
+  const abrirTransferencia = (race) => {
+    setTransferirRace(race);
+    setTransferPaso('aviso');
+    setTransferEmail('');
+  };
+
+  const handleTransferir = async () => {
+    const email = transferEmail.trim();
+    if (!email) { toast.error('Escribe el correo de la persona que recibe tu cupo'); return; }
+    setTransfiriendo(true);
+    try {
+      const { ok, data } = await apiCall('POST', `${API_URL}/api/athletes/transferir-cupo/${transferirRace.registration_id}`, { email, confirmo: true });
+      if (ok) { toast.success(data.message || 'Cupo transferido'); setTransferirRace(null); fetchMyRaces(); }
+      else { toast.error(data.detail || 'No se pudo transferir el cupo'); }
+    } catch { toast.error('Error de conexion'); }
+    finally { setTransfiriendo(false); }
+  };
+
+  const handleAnularTransferencia = async (registrationId) => {
+    if (!window.confirm('Anular la transferencia? Tu inscripcion vuelve a estar como estaba y la otra persona ya no podra quedarse con tu cupo.')) return;
+    setLoading(true);
+    try {
+      const { ok, data } = await apiCall('DELETE', `${API_URL}/api/athletes/transferir-cupo/${registrationId}`);
+      if (ok) { toast.success(data.message || 'Transferencia anulada'); fetchMyRaces(); }
+      else { toast.error(data.detail || 'No se pudo anular'); fetchMyRaces(); }
     } catch { toast.error('Error de conexion'); }
     finally { setLoading(false); }
   };
@@ -979,7 +1021,10 @@ export default function MyProfilePage() {
   // ===== DASHBOARD VIEW =====
   if (currentView === VIEW_DASHBOARD && athlete) {
     const activeRace = config;
-    const isRegisteredForActive = myRaces.some(r => r.is_active);
+    // Quien transfirió su cupo en la carrera publicada tampoco se vuelve a
+    // inscribir desde aquí: anula la transferencia si cambia de idea.
+    const isRegisteredForActive = myRaces.some(r => r.is_active) ||
+      transferencias.some(t => t.race_code === config?.code);
     // El botón encendido abre a todos; apagado, solo a quien la organización
     // habilitó aparte (`inscripcion` sale de my-races y lo decide el backend).
     const puedeInscribirse = config?.show_preregistration !== false || inscripcion?.habilitada === true;
@@ -988,6 +1033,8 @@ export default function MyProfilePage() {
     const costoFormulario = carreraExtra?.registration_cost
       ? `RD$${carreraExtra.registration_cost.toLocaleString('es-DO')}`
       : formattedCost;
+    // Si el cupo de la carrera del formulario se lo transfirió otro atleta.
+    const transferenciaFormulario = carreraExtra ? carreraExtra.transferencia : inscripcion?.transferencia;
     
     return (
       <PageContent>
@@ -1297,7 +1344,9 @@ export default function MyProfilePage() {
                     <div>
                       <h3 className="font-display text-xl text-foreground">{activeRace.name || 'Backyard Ultra Santo Domingo'}</h3>
                       <p className="text-muted-foreground text-sm">
-                        {inscripcion?.por_excepcion
+                        {inscripcion?.transferencia
+                          ? `${inscripcion.transferencia.de_nombre} te transfirio su cupo: inscribete y queda confirmado`
+                          : inscripcion?.por_excepcion
                           ? 'La organizacion habilito tu inscripcion a esta edicion'
                           : puedeInscribirse ? 'Inscribete a la proxima edicion' : 'La inscripcion aun no esta habilitada'}
                       </p>
@@ -1321,7 +1370,11 @@ export default function MyProfilePage() {
                   <CardContent className="p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
                     <div>
                       <h3 className="font-display text-xl text-foreground">{c.name || c.race_code}</h3>
-                      <p className="text-muted-foreground text-sm">La organizacion habilito tu inscripcion a esta edicion</p>
+                      <p className="text-muted-foreground text-sm">
+                        {c.transferencia
+                          ? `${c.transferencia.de_nombre} te transfirio su cupo: inscribete y queda confirmado`
+                          : 'La organizacion habilito tu inscripcion a esta edicion'}
+                      </p>
                     </div>
                     <Button size="lg" onClick={() => { setCarreraExtra(c); setShowInscription(true); }} data-testid={`open-inscription-${c.race_code}`}>
                       <Heart className="w-4 h-4 mr-2" /> Inscribirme
@@ -1340,6 +1393,16 @@ export default function MyProfilePage() {
                   </CardHeader>
                   <CardContent className="space-y-6">
                     {/* Info Banner - costo e instrucciones */}
+                    {transferenciaFormulario ? (
+                      <div className="bg-secondary border border-border rounded-lg p-5" data-testid="inscripcion-por-transferencia">
+                        <h4 className="text-base font-bold text-foreground mb-3">Cupo transferido</h4>
+                        <p className="text-sm text-muted-foreground">
+                          <strong className="text-foreground">{transferenciaFormulario.de_nombre}</strong> te transfirio su cupo.
+                          Al enviar el formulario tu inscripcion queda confirmada al momento, con su dorsal y lo que ya estaba pagado.
+                          Si quedaba algo por pagar, lo veras en tu inscripcion.
+                        </p>
+                      </div>
+                    ) : (
                     <div className="bg-secondary border border-border rounded-lg p-5">
                       <h4 className="text-base font-bold text-foreground mb-3">Informacion Importante</h4>
                       <div className="space-y-2 text-sm text-muted-foreground">
@@ -1364,6 +1427,7 @@ export default function MyProfilePage() {
                         </p>
                       </div>
                     </div>
+                    )}
                     <div className="grid md:grid-cols-2 gap-4">
                       <div className="space-y-2">
                         <Label>Anos de Experiencia en Running *</Label>
@@ -1422,7 +1486,7 @@ export default function MyProfilePage() {
                     <CardTitle className="flex items-center gap-2"><Calendar className="w-5 h-5 text-primary" /> Mis Inscripciones</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    {myRaces.length === 0 ? (
+                    {myRaces.length === 0 && transferencias.length === 0 ? (
                       <div className="text-center py-8 text-muted-foreground" data-testid="no-races-message">
                         <Calendar className="w-12 h-12 mx-auto mb-4 opacity-50" />
                         <p>No tienes inscripciones activas</p>
@@ -1470,6 +1534,11 @@ export default function MyProfilePage() {
                                   </div>
                                 </div>
                               </div>
+                              {race.transferido_de && (
+                                <p className="mt-2 text-xs text-muted-foreground flex items-center gap-1" data-testid={`transferido-de-${race.registration_id}`}>
+                                  <ArrowRightLeft className="w-3 h-3" /> Cupo transferido por {race.transferido_de.nombre}
+                                </p>
+                              )}
                               {deBaja && (
                                 <div className="mt-3 p-3 rounded-lg text-sm bg-muted text-muted-foreground" data-testid={`baja-aviso-${race.registration_id}`}>
                                   <p>{race.baja?.mensaje}</p>
@@ -1521,6 +1590,11 @@ export default function MyProfilePage() {
                                 {receiptPending && (
                                   <p className="text-xs text-amber-600 flex items-center gap-1"><AlertCircle className="w-3 h-3" /> Tu comprobante esta siendo revisado por el equipo</p>
                                 )}
+                                {race.puede_transferir && (
+                                  <Button size="sm" variant="outline" onClick={() => abrirTransferencia(race)} data-testid={`transferir-btn-${race.registration_id}`}>
+                                    <ArrowRightLeft className="w-3 h-3 mr-2" /> Transferir mi cupo
+                                  </Button>
+                                )}
                                 {canCancel && (
                                   <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive hover:bg-destructive/10 ml-auto" onClick={() => handleCancelRace(race.registration_id)} data-testid={`cancel-race-btn-${race.registration_id}`}>
                                     <XCircle className="w-3 h-3 mr-2" /> Cancelar Inscripcion
@@ -1530,11 +1604,76 @@ export default function MyProfilePage() {
                             </div>
                           );
                         })}
+                        {/* Cupos transferidos a otra persona: mientras no se
+                            inscriba, se puede anular. */}
+                        {transferencias.map(t => (
+                          <div key={t.registration_id} className="p-4 border rounded-lg" data-testid={`transferencia-${t.registration_id}`}>
+                            <div className="flex justify-between items-start gap-3">
+                              <div>
+                                <h3 className="font-semibold">{t.race_name}</h3>
+                                <p className="text-sm text-muted-foreground">{t.race_date}</p>
+                              </div>
+                              <Badge variant="secondary">Cupo transferido</Badge>
+                            </div>
+                            <p className="mt-3 text-sm text-muted-foreground flex items-start gap-2">
+                              <ArrowRightLeft className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                              {t.estado === 'pendiente'
+                                ? <span>Transferiste tu cupo a <strong className="text-foreground">{t.a}</strong>. Queda a la espera de que se inscriba con ese correo; hasta entonces tu cupo sigue reservado para esa persona.</span>
+                                : <span>Transferiste tu cupo a <strong className="text-foreground">{t.a}</strong>, que ya esta inscrito con el.</span>}
+                            </p>
+                            {t.puede_anular && (
+                              <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t">
+                                <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => handleAnularTransferencia(t.registration_id)} data-testid={`anular-transferencia-${t.registration_id}`}>
+                                  <XCircle className="w-3 h-3 mr-2" /> Anular transferencia
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
                       </div>
                     )}
                   </CardContent>
                 </Card>
               )}
+
+              {/* Transferir el cupo: primero el aviso y después el correo. */}
+              <Dialog open={!!transferirRace} onOpenChange={(abierto) => { if (!abierto && !transfiriendo) setTransferirRace(null); }}>
+                <DialogContent data-testid="transferir-dialog">
+                  <DialogHeader>
+                    <DialogTitle className="flex items-center gap-2"><ArrowRightLeft className="w-5 h-5 text-primary" /> Transferir mi cupo</DialogTitle>
+                    <DialogDescription>{transferirRace?.race_name}</DialogDescription>
+                  </DialogHeader>
+                  {transferPaso === 'aviso' ? (
+                    <div className="p-4 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-sm flex gap-3" data-testid="transferir-aviso">
+                      <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                      <p>{avisoTransferencia || 'Vas a transferir tu cupo. Tu inscripcion quedara cancelada y el cupo pasara a la persona cuyo correo escribas.'}</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="space-y-2">
+                        <Label>Correo de la persona que recibe tu cupo</Label>
+                        <div className="relative">
+                          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                          <Input type="email" value={transferEmail} onChange={e => setTransferEmail(e.target.value)} placeholder="correo@ejemplo.com" className="pl-10" autoFocus data-testid="transferir-email" />
+                        </div>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Tiene que ser el correo con el que esa persona tiene su perfil de corredor. Si aun no lo tiene, debera crearlo con este mismo correo para ver el cupo e inscribirse.
+                      </p>
+                    </div>
+                  )}
+                  <DialogFooter className="gap-2">
+                    <Button variant="ghost" onClick={() => setTransferirRace(null)} disabled={transfiriendo}>Cancelar</Button>
+                    {transferPaso === 'aviso' ? (
+                      <Button onClick={() => setTransferPaso('correo')} data-testid="transferir-continuar">Entiendo, continuar</Button>
+                    ) : (
+                      <Button onClick={handleTransferir} disabled={transfiriendo || !transferEmail.trim()} data-testid="transferir-confirmar">
+                        {transfiriendo ? <Loader2 className="w-4 h-4 animate-spin mr-2" /> : <ArrowRightLeft className="w-4 h-4 mr-2" />} Transferir cupo
+                      </Button>
+                    )}
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
             </div>
           )}
 
