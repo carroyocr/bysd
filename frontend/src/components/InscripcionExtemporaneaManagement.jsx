@@ -135,7 +135,12 @@ export default function InscripcionExtemporaneaManagement() {
   };
 
   const retirar = async (x) => {
-    if (!window.confirm(`¿Retirar la inscripción habilitada a ${x.nombre || x.email}?`)) return;
+    // Si la abrió una transferencia de cupo aún sin reclamar, retirarla la
+    // anula y el cupo vuelve a quien lo transfirió.
+    const pregunta = x.transferencia_de && !x.inscrito
+      ? `${x.nombre || x.email} recibió el cupo de ${x.transferencia_de} y aún no se inscribe. ¿Anular la transferencia? El cupo vuelve a ${x.transferencia_de}.`
+      : `¿Retirar la inscripción habilitada a ${x.nombre || x.email}?`;
+    if (!window.confirm(pregunta)) return;
     setRetirando(x.email);
     try {
       const res = await adminFetch(
@@ -144,7 +149,7 @@ export default function InscripcionExtemporaneaManagement() {
       );
       const d = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(d.detail || 'No se pudo retirar');
-      toast.success('Excepción retirada');
+      toast.success(d.message || 'Excepción retirada');
       setDatos((prev) => prev && { ...prev, excepciones: prev.excepciones.filter((y) => y.email !== x.email) });
     } catch (err) {
       toast.error(err.message || 'Error de conexión');
@@ -257,6 +262,11 @@ export default function InscripcionExtemporaneaManagement() {
                     <p className="text-xs text-muted-foreground truncate">
                       {x.nombre ? `${x.email} · ` : ''}habilitado por {x.por || 'el panel'}{x.at ? ` el ${fmtFecha(x.at)}` : ''}
                     </p>
+                    {x.transferencia_de && !x.inscrito && (
+                      <p className="text-xs text-primary truncate" data-testid={`transferencia-de-${x.email}`}>
+                        Cupo transferido por {x.transferencia_de}: entra sin pago al inscribirse
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-2">
                     {x.inscrito ? (

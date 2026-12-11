@@ -62,12 +62,27 @@ def abierta_a_todos(carrera: Optional[dict]) -> bool:
 
 
 async def tiene_excepcion(database, race_code: str, email: str) -> bool:
+    return await _excepcion(database, race_code, email) is not None
+
+
+async def _excepcion(database, race_code: str, email: str) -> Optional[dict]:
     correo = normalizar(email)
     if not correo:
-        return False
+        return None
     return await database[COLECCION].find_one(
-        {"race_code": race_code, "email": correo}, {"_id": 1}
-    ) is not None
+        {"race_code": race_code, "email": correo}, {"_id": 1, "transferencia": 1}
+    )
+
+
+def _de_la_transferencia(excepcion: Optional[dict]) -> Optional[dict]:
+    """Si la excepcion la abrio una transferencia de cupo
+    (`services/transferencias.py`), de quien viene, para que el perfil diga
+    «X te transfirió su cupo» en vez de «la organización habilitó tu
+    inscripción»."""
+    t = (excepcion or {}).get("transferencia")
+    if not t:
+        return None
+    return {"de_nombre": t.get("de_nombre") or t.get("de")}
 
 
 async def habilitada_para(database, carrera: Optional[dict], email: str) -> bool:
@@ -88,10 +103,16 @@ async def estado_para(database, carrera: Optional[dict], email: str) -> dict:
     """
     if not carrera:
         return {"race_code": None, "habilitada": False, "por_excepcion": False}
+    excepcion = await _excepcion(database, carrera.get("code"), email)
     if abierta_a_todos(carrera):
-        return {"race_code": carrera.get("code"), "habilitada": True, "por_excepcion": False}
-    excepcion = await tiene_excepcion(database, carrera.get("code"), email)
-    return {"race_code": carrera.get("code"), "habilitada": excepcion, "por_excepcion": excepcion}
+        estado = {"race_code": carrera.get("code"), "habilitada": True, "por_excepcion": False}
+    else:
+        tiene = excepcion is not None
+        estado = {"race_code": carrera.get("code"), "habilitada": tiene, "por_excepcion": tiene}
+    transferencia = _de_la_transferencia(excepcion)
+    if transferencia:
+        estado["transferencia"] = transferencia
+    return estado
 
 
 async def otras_habilitadas(database, email: str, excluir: Optional[str] = None) -> list:
@@ -105,11 +126,12 @@ async def otras_habilitadas(database, email: str, excluir: Optional[str] = None)
     correo = normalizar(email)
     if not correo:
         return []
-    codigos = [
-        e["race_code"]
-        async for e in database[COLECCION].find({"email": correo}, {"race_code": 1})
+    excepciones = {
+        e["race_code"]: e
+        async for e in database[COLECCION].find({"email": correo}, {"race_code": 1, "transferencia": 1})
         if e.get("race_code") and e["race_code"] != excluir
-    ]
+    }
+    codigos = list(excepciones)
     if not codigos:
         return []
     inscritas = {
@@ -129,6 +151,7 @@ async def otras_habilitadas(database, email: str, excluir: Optional[str] = None)
             "date": c.get("date"),
             "registration_cost": c.get("registration_cost"),
             "por_excepcion": True,
+            **({"transferencia": t} if (t := _de_la_transferencia(excepciones.get(c["code"]))) else {}),
         }
         async for c in cursor
         if c.get("estado") != "cerrada" and not c.get("is_legacy") and c["code"] not in inscritas
@@ -163,6 +186,10 @@ async def _ficha(database, race_code: str, excepcion: dict) -> dict:
         "inscrito": inscrito is not None,
         "por": excepcion.get("por"),
         "at": excepcion.get("at"),
+        # Si la abrio una transferencia de cupo aun sin reclamar: retirarla
+        # la anula y el cupo vuelve a quien lo transfirio.
+        "transferencia_de": ((excepcion.get("transferencia") or {}).get("de_nombre")
+                             or (excepcion.get("transferencia") or {}).get("de")),
     }
 
 

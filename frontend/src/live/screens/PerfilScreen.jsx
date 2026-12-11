@@ -5,7 +5,7 @@ import {
   ChevronDown, Medal, Heart, Upload, Paperclip, Camera, Loader2,
   GraduationCap, Check, XCircle, Calendar, Users as UsersIcon, Coffee,
   Mountain, ExternalLink, ScanFace, RefreshCw, AtSign, Instagram, Activity,
-  MessageCircle, Send, Trash2, Contact, Share2, Settings, CalendarClock,
+  MessageCircle, Send, Trash2, Contact, Share2, Settings, CalendarClock, ArrowRightLeft,
 } from 'lucide-react';
 import { API, authJson, flagOf, initialsOf, statusLabel, usuarioDeEnlace } from '../liveApi';
 import { useLiveTheme, THEMES } from '../liveTheme';
@@ -258,9 +258,19 @@ export default function PerfilScreen() {
   // encendido para todos, o porque la organización se lo habilitó a él.
   const [inscripcion, setInscripcion] = useState(null);
   const [history, setHistory] = useState([]);
+  // Transferencia de cupo: las inscripciones cuyo cupo pasó a otra persona,
+  // el aviso que se lee antes de transferir, y la tarjeta con el formulario
+  // abierto (su registration_id) con el correo escrito.
+  const [transferencias, setTransferencias] = useState([]);
+  const [avisoTransferencia, setAvisoTransferencia] = useState('');
+  const [transferRace, setTransferRace] = useState(null);
+  const [transferEmail, setTransferEmail] = useState('');
+  const [transfiriendo, setTransfiriendo] = useState(false);
   const recibirCarreras = (data) => {
     setMyRaces(data.races || []);
     setInscripcion(data.inscripcion || null);
+    setTransferencias(data.transferencias || []);
+    setAvisoTransferencia(data.aviso_transferencia || '');
   };
   const [editMode, setEditMode] = useState(false);
   const [editData, setEditData] = useState({});
@@ -609,6 +619,54 @@ export default function PerfilScreen() {
     }
   };
 
+  // Transferir el cupo: primero el aviso, después el correo de quien lo recibe.
+  const abrirTransferencia = (race) => {
+    const aviso = avisoTransferencia ||
+      'Vas a transferir tu cupo. Tu inscripción quedará cancelada y el cupo pasará a la persona cuyo correo escribas.';
+    if (!window.confirm(`${aviso}\n\n¿Continuar?`)) return;
+    setMsg(null);
+    setTransferEmail('');
+    setTransferRace(race.registration_id);
+  };
+
+  const transferirCupo = async (race) => {
+    const email = transferEmail.trim();
+    if (!email) {
+      setMsg({ type: 'error', text: 'Escribe el correo de la persona que recibe tu cupo' });
+      return;
+    }
+    setTransfiriendo(true);
+    setMsg(null);
+    const { ok, data } = await authJson(
+      'POST', `/api/athletes/transferir-cupo/${race.registration_id}`,
+      { token: token(), body: { email, confirmo: true } },
+    );
+    setTransfiriendo(false);
+    if (ok) {
+      setTransferRace(null);
+      setMsg({ type: 'ok', text: data.message || 'Cupo transferido' });
+      authJson('GET', '/api/athletes/my-races', { token: token() })
+        .then((r) => { if (r.ok) recibirCarreras(r.data); });
+    } else {
+      setMsg({ type: 'error', text: data.detail || 'No se pudo transferir el cupo' });
+    }
+  };
+
+  const anularTransferencia = async (t) => {
+    if (!window.confirm(
+      '¿Anular la transferencia?\n\nTu inscripción vuelve a estar como estaba y la otra persona ya no podrá quedarse con tu cupo.'
+    )) return;
+    setMsg(null);
+    const { ok, data } = await authJson(
+      'DELETE', `/api/athletes/transferir-cupo/${t.registration_id}`, { token: token() },
+    );
+    setMsg(ok
+      ? { type: 'ok', text: data.message || 'Transferencia anulada' }
+      : { type: 'error', text: data.detail || 'No se pudo anular' });
+    authJson('GET', '/api/athletes/my-races', { token: token() })
+      .then((r) => { if (r.ok) recibirCarreras(r.data); });
+  };
+
   /**
    * Puerta de entrada al perfil.
    *
@@ -907,7 +965,9 @@ export default function PerfilScreen() {
       setShowInscription(false);
       setMsg({
         type: 'ok',
-        text: data.waitlisted
+        text: data.transferido
+          ? `${data.message}. Tu BIB es el #${data.bib}`
+          : data.waitlisted
           ? 'Inscripción recibida: la carrera alcanzó su cupo y quedaste en lista de espera. Te avisaremos por correo si se libera un lugar.'
           : `¡Inscripción realizada! Tu BIB es el #${data.bib}`,
       });
@@ -1515,7 +1575,8 @@ export default function PerfilScreen() {
         {tab === 'carreras' && (<>
         {/* Inscripción a la carrera activa */}
         {config && (config.show_preregistration !== false || inscripcion?.habilitada === true) &&
-          athlete?.profile_complete && !myRaces.some((r) => r.is_active) && (
+          athlete?.profile_complete && !myRaces.some((r) => r.is_active) &&
+          !transferencias.some((t) => t.race_code === config.code) && (
           <div className={`rounded-2xl px-4 py-4 ${T.card}`}>
             <h3 className="text-sm font-bold flex items-center gap-2 mb-1">
               <Heart className="w-4 h-4 text-[#E77622]" /> {config.name || 'Próxima edición'}
@@ -1523,7 +1584,9 @@ export default function PerfilScreen() {
             {!showInscription ? (
               <>
                 <p className={`text-xs mb-3 ${T.muted}`}>
-                  {inscripcion?.por_excepcion
+                  {inscripcion?.transferencia
+                    ? `${inscripcion.transferencia.de_nombre} te transfirió su cupo: inscríbete y queda confirmado al momento, con su dorsal y lo que ya estaba pagado.`
+                    : inscripcion?.por_excepcion
                     ? 'La organización habilitó tu inscripción a esta edición. Completar el formulario garantiza tu espacio en la carrera.'
                     : 'Inscríbete a la próxima edición desde la app. Completar el formulario garantiza tu espacio en la carrera.'}
                 </p>
@@ -1533,6 +1596,15 @@ export default function PerfilScreen() {
               </>
             ) : (
               <div className="space-y-3 mt-2">
+                {inscripcion?.transferencia ? (
+                <div className={`rounded-xl px-3 py-3 ${T.itraBox}`}>
+                  <p className={`text-xs leading-relaxed ${T.muted}`}>
+                    <strong>{inscripcion.transferencia.de_nombre}</strong> te transfirió su cupo. Al
+                    confirmar, tu inscripción queda confirmada al momento con su dorsal y lo que ya
+                    estaba pagado; si quedaba algo por pagar, lo verás en tu inscripción.
+                  </p>
+                </div>
+                ) : (
                 <div className={`rounded-xl px-3 py-3 ${T.itraBox}`}>
                   <p className={`text-xs leading-relaxed ${T.muted}`}>
                     El costo de la carrera será de{' '}
@@ -1544,6 +1616,7 @@ export default function PerfilScreen() {
                     tu carpeta de spam.
                   </p>
                 </div>
+                )}
                 <Field T={T} label="¿Qué te motiva a participar en este evento? *">
                   <textarea
                     value={inscriptionData.motivacion}
@@ -1602,10 +1675,10 @@ export default function PerfilScreen() {
           <h3 className="text-sm font-bold flex items-center gap-2 mb-2">
             <Medal className="w-4 h-4 text-[#E77622]" /> Mis carreras
           </h3>
-          {myRaces.length === 0 ? (
+          {myRaces.length === 0 && transferencias.length === 0 ? (
             <p className={`text-xs py-3 ${T.muted}`}>No tienes inscripciones activas.</p>
-          ) : (
-            myRaces.map((race) => {
+          ) : (<>
+            {myRaces.map((race) => {
               const enEspera = race.status === 'waitlist';
               // Dada de baja por falta de pago: se le dice y se le manda a
               // pedir volver desde la web (la pagina va por token).
@@ -1650,6 +1723,11 @@ export default function PerfilScreen() {
                     </span>
                   </div>
                   {race.bib && !enEspera && !deBaja && <p className={`text-xs mt-1 ${T.muted}`}>BIB #{race.bib}</p>}
+                  {race.transferido_de && (
+                    <p className={`text-xs mt-1 flex items-center gap-1 ${T.muted}`}>
+                      <ArrowRightLeft className="w-3 h-3" /> Cupo transferido por {race.transferido_de.nombre}
+                    </p>
+                  )}
                   {deBaja && (
                     <div className="mt-2 rounded-xl px-3 py-2.5 bg-gray-500/10 border border-gray-500/30">
                       <p className="text-xs leading-relaxed">{race.baja?.mensaje}</p>
@@ -1734,7 +1812,8 @@ export default function PerfilScreen() {
                   )}
 
                   {receiptRace !== race.registration_id && plazoRace !== race.registration_id
-                    && (puedeSubirComprobante || puedePedirPlazo || puedeCancelar) && (
+                    && transferRace !== race.registration_id
+                    && (puedeSubirComprobante || puedePedirPlazo || puedeCancelar || race.puede_transferir) && (
                     <div className="flex flex-wrap items-center gap-2 mt-2.5">
                       {puedeSubirComprobante && (
                         <button
@@ -1752,6 +1831,14 @@ export default function PerfilScreen() {
                           <CalendarClock className="w-3.5 h-3.5 text-[#E77622]" /> Pedir más tiempo para pagar
                         </button>
                       )}
+                      {race.puede_transferir && (
+                        <button
+                          onClick={() => abrirTransferencia(race)}
+                          className={`flex items-center gap-1.5 text-xs font-bold px-3 py-2 rounded-lg ${T.actionChip}`}
+                        >
+                          <ArrowRightLeft className="w-3.5 h-3.5 text-[#E77622]" /> Transferir mi cupo
+                        </button>
+                      )}
                       {puedeCancelar && (
                         <button
                           onClick={() => cancelarCarrera(race)}
@@ -1764,6 +1851,35 @@ export default function PerfilScreen() {
                           Cancelar inscripción
                         </button>
                       )}
+                    </div>
+                  )}
+
+                  {transferRace === race.registration_id && (
+                    <div className="space-y-3 mt-3">
+                      <Field T={T} label="Correo de la persona que recibe tu cupo *">
+                        <TextInput
+                          T={T}
+                          type="email"
+                          inputMode="email"
+                          autoCapitalize="none"
+                          autoCorrect="off"
+                          value={transferEmail}
+                          onChange={(e) => setTransferEmail(e.target.value)}
+                          placeholder="correo@ejemplo.com"
+                        />
+                      </Field>
+                      <p className={`text-xs leading-relaxed ${T.muted}`}>
+                        Tiene que ser el correo con el que esa persona tiene su perfil de corredor. Si
+                        aún no lo tiene, deberá crearlo con este mismo correo para ver el cupo e inscribirse.
+                      </p>
+                      <div className="flex gap-3">
+                        <button onClick={() => setTransferRace(null)} disabled={transfiriendo} className={`flex-1 rounded-xl py-3 text-sm font-bold border ${T.divider}`}>
+                          Cancelar
+                        </button>
+                        <button onClick={() => transferirCupo(race)} disabled={transfiriendo || !transferEmail.trim()} className="flex-1 bg-[#E77622] text-white font-bold rounded-xl py-3 text-sm disabled:opacity-50">
+                          {transfiriendo ? 'Transfiriendo…' : 'Transferir cupo'}
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -1947,8 +2063,33 @@ export default function PerfilScreen() {
                   )}
                 </div>
               );
-            })
-          )}
+            })}
+            {/* Cupos transferidos a otra persona: mientras no se inscriba,
+                se puede anular. */}
+            {transferencias.map((t) => (
+              <div key={t.registration_id} className={`py-3 border-b last:border-b-0 ${T.divider}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-bold truncate">{t.race_name || t.race_code}</p>
+                  <span className="text-[10px] font-bold px-2 py-1 rounded-full shrink-0 bg-gray-500/15 text-gray-500">
+                    Cupo transferido
+                  </span>
+                </div>
+                <p className={`text-xs mt-1.5 leading-relaxed ${T.muted}`}>
+                  {t.estado === 'pendiente'
+                    ? `Transferiste tu cupo a ${t.a}. Queda a la espera de que se inscriba con ese correo; hasta entonces tu cupo sigue reservado para esa persona.`
+                    : `Transferiste tu cupo a ${t.a}, que ya está inscrito con él.`}
+                </p>
+                {t.puede_anular && (
+                  <button
+                    onClick={() => anularTransferencia(t)}
+                    className="flex items-center gap-1.5 text-xs font-bold px-3 py-2 mt-2 rounded-lg text-red-500"
+                  >
+                    <XCircle className="w-3.5 h-3.5" /> Anular transferencia
+                  </button>
+                )}
+              </div>
+            ))}
+          </>)}
         </div>
 
         </>)}
